@@ -23,6 +23,8 @@ package com.github.lmfirefly.flycat.feature.settings.presentation.screen
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -36,6 +38,7 @@ import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.feature.settings.presentation.viewmodel.AppSettingsViewModel
 import com.github.lmfirefly.flycat.presentation.component.GlassDropdownOption
 import com.github.lmfirefly.flycat.presentation.component.GlassDropdownPreference
+import com.github.lmfirefly.flycat.presentation.component.GlassSliderPreference
 import com.github.lmfirefly.flycat.presentation.component.card.Card
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppActionBottomSheet
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppBottomSheetCloseAction
@@ -45,7 +48,6 @@ import com.github.lmfirefly.flycat.presentation.theme.noiseText
 import com.github.lmfirefly.flycat.presentation.theme.parseBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.serializeBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.sliderText
-import top.yukonga.miuix.kmp.preference.SliderPreference
 
 /** 「卡片效果」弹窗：全局圆角、混色、描边、模糊与色彩参数；圆角由卡片、节点、弹层和弹窗共用。 */
 @Composable
@@ -63,7 +65,7 @@ fun CardEffectsSheet(show: Boolean, onDismiss: () -> Unit) {
     ) {
         val style = theme.texture
         val edgeNames = remember { listOf("Disabled", "Large Container", "Medium Container", "Small Container") }
-        Card(modifier = Modifier.fillMaxWidth(), cornerRadius = style.cardCornerRadius.dp, applyHorizontalPadding = false) {
+        Card(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), cornerRadius = style.cardCornerRadius.dp, applyHorizontalPadding = false) {
             GlassDropdownPreference(
                 title = FlyTxt.AppSettings.BlurEffects.BlendMode,
                 options = blendDropdownOptions(foreground = false),
@@ -81,7 +83,7 @@ fun CardEffectsSheet(show: Boolean, onDismiss: () -> Unit) {
                 selected = style.edgeStroke,
                 onSelected = { update(theme.copy(texture = style.copy(edgeStroke = it))) },
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.CardCornerRadius,
                 valueText = "${style.cardCornerRadius.toInt()}",
                 value = (style.cardCornerRadius - BlurThemeSettings.MIN_CARD_CORNER_RADIUS) / (BlurThemeSettings.MAX_CARD_CORNER_RADIUS - BlurThemeSettings.MIN_CARD_CORNER_RADIUS),
@@ -97,35 +99,35 @@ fun CardEffectsSheet(show: Boolean, onDismiss: () -> Unit) {
                 },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.BlurRadius,
                 valueText = "${style.blurRadius.toInt()}",
                 value = style.blurRadius / 100f,
                 onValueChange = { update(theme.copy(texture = style.copy(blurRadius = it * 100f))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.Noise,
                 valueText = noiseText(style.noise),
                 value = style.noise / 0.1f,
                 onValueChange = { update(theme.copy(texture = style.copy(noise = it * 0.1f))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.Brightness,
                 valueText = sliderText(style.brightness),
                 value = (style.brightness + 1f) / 2f,
                 onValueChange = { update(theme.copy(texture = style.copy(brightness = it * 2f - 1f))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.Contrast,
                 valueText = sliderText(style.contrast),
                 value = style.contrast / 3f,
                 onValueChange = { update(theme.copy(texture = style.copy(contrast = it * 3f))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.Saturation,
                 valueText = sliderText(style.saturation),
                 value = style.saturation / 3f,
