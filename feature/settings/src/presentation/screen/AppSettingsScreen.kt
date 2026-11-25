@@ -66,6 +66,7 @@ import com.github.lmfirefly.flycat.feature.settings.presentation.screen.componen
 import com.github.lmfirefly.flycat.feature.settings.presentation.viewmodel.AppSettingsViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
+import com.github.lmfirefly.flycat.presentation.component.GlassSlider
 import com.github.lmfirefly.flycat.presentation.component.card.Card
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppDialog
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppTextFieldDialog
@@ -93,7 +94,6 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -299,7 +299,7 @@ private fun PredictiveBackProgressPreferenceItem(
         },
         onClick = {},
         bottomAction = {
-            Slider(
+            GlassSlider(
                 value = localProgress,
                 onValueChange = { localProgress = it },
                 onValueChangeFinished = { onApply(localProgress) },
@@ -605,7 +605,7 @@ private fun PageScalePreferenceItem(pageScale: Float, onApply: (Float) -> Unit) 
         onClick = { showPageScaleDialogState.value = true },
         holdDownState = showPageScaleDialogState.value,
         bottomAction = {
-            Slider(
+            GlassSlider(
                 value = pageScaleLocal,
                 onValueChange = { pageScaleLocal = it },
                 onValueChangeFinished = { onApply(pageScaleLocal) },
