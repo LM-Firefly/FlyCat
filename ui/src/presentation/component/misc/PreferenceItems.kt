@@ -73,21 +73,6 @@ fun PreferenceArrowItem(
 }
 
 @Composable
-fun PreferenceValueItem(
-    title: String,
-    onClick: () -> Unit,
-    summary: String? = null,
-    endActions: @Composable (RowScope.() -> Unit)? = null,
-) {
-    BasicComponent(
-        title = title,
-        summary = summary,
-        endActions = endActions,
-        onClick = onClick,
-    )
-}
-
-@Composable
 fun <T> PreferenceEnumItem(
     title: String,
     currentValue: T,

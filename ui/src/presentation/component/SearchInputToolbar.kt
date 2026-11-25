@@ -45,13 +45,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.card.glassCardSurface
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InputField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Search
-import top.yukonga.miuix.kmp.icon.basic.SearchCleanup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -92,7 +90,7 @@ fun SearchInputToolbar(query: String, onQueryChange: (String) -> Unit, modifier:
         label = FlyTxt.Component.Editor.Action.Search,
         leadingIcon = {
             Icon(
-                imageVector = MiuixIcons.Basic.Search,
+                imageVector = MiuixSymbol.Search,
                 contentDescription = FlyTxt.Component.Editor.Action.Search,
                 modifier = Modifier
                     .size(UiDp.dp44)
@@ -108,7 +106,7 @@ fun SearchInputToolbar(query: String, onQueryChange: (String) -> Unit, modifier:
                         .padding(start = UiDp.dp8, end = UiDp.dp16),
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Basic.SearchCleanup,
+                        imageVector = MiuixSymbol.SearchBoxClear,
                         contentDescription = FlyTxt.Component.Button.Clear,
                     )
                 }

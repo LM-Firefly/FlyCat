@@ -22,7 +22,6 @@
 package com.github.lmfirefly.flycat.feature.settings.presentation.screen
 
 import android.annotation.SuppressLint
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +48,7 @@ import com.github.lmfirefly.flycat.feature.settings.presentation.viewmodel.Remot
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.card.Card
+import com.github.lmfirefly.flycat.presentation.component.card.glassCardSurface
 import com.github.lmfirefly.flycat.presentation.component.layout.ScreenLazyColumn
 import com.github.lmfirefly.flycat.presentation.component.layout.combinePaddingValues
 import com.github.lmfirefly.flycat.presentation.component.misc.Title
@@ -66,6 +66,7 @@ import com.github.lmfirefly.flycat.presentation.icon.flycat.WifiCog
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.navigation.Route
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
+import com.github.lmfirefly.flycat.presentation.theme.themeEdgeStroke
 import com.github.lmfirefly.flycat.presentation.util.toast
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.Icon
@@ -86,6 +87,7 @@ private fun CircularIcon(
     val spacing = AppTheme.spacing
     val radii = AppTheme.radii
     val componentSizes = AppTheme.sizes
+    val iconShape = RoundedCornerShape(radii.radius16)
 
     Box(
         modifier = modifier.padding(start = spacing.space4, end = spacing.space16).requiredSize(componentSizes.settingsIconSlotSize),
@@ -103,7 +105,15 @@ private fun CircularIcon(
                     )
                 )
                 layout(parentSize, parentSize) { placeable.place(-offset, -offset) }
-            }.size(componentSizes.settingsIconContainerSize).clip(RoundedCornerShape(radii.radius16)).background(MiuixTheme.colorScheme.primary),
+            }.size(componentSizes.settingsIconContainerSize).clip(iconShape).glassCardSurface(
+                shape = iconShape,
+                fallbackColor = MiuixTheme.colorScheme.primary,
+                glassTint = MiuixTheme.colorScheme.primary.copy(alpha = 0.55f),
+            ).themeEdgeStroke(
+                shape = iconShape,
+                tint = MiuixTheme.colorScheme.primary,
+                emphasized = true,
+            ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

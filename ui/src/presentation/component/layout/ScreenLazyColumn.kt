@@ -46,7 +46,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
-import com.github.lmfirefly.flycat.presentation.component.navigation.rememberBottomBarReservedHeight
+import com.github.lmfirefly.flycat.presentation.component.navigation.MainBottomBarDefaults
 import com.github.lmfirefly.flycat.presentation.theme.LocalSpacing
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
 import com.github.lmfirefly.flycat.presentation.util.BottomBarScrollBehavior
@@ -161,7 +161,7 @@ fun combinePaddingValues(localPadding: PaddingValues, mainPadding: PaddingValues
 
 @Composable
 fun rememberStandalonePageMainPadding(reservedBottomBarHeight: Dp? = null): PaddingValues {
-    val resolvedReservedBottomBarHeight = reservedBottomBarHeight ?: rememberBottomBarReservedHeight()
+    val resolvedReservedBottomBarHeight = reservedBottomBarHeight ?: MainBottomBarDefaults.FloatingReservedHeight
     return remember(resolvedReservedBottomBarHeight) {
         PaddingValues(bottom = resolvedReservedBottomBarHeight)
     }
