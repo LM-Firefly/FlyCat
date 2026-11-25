@@ -76,8 +76,7 @@ import com.github.lmfirefly.flycat.core.util.path.runtimeHomeDir
 import com.github.lmfirefly.flycat.feature.proxy.presentation.viewmodel.ProvidersViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.GlassCapsuleSurface
-import com.github.lmfirefly.flycat.presentation.component.GlassMenuItem
-import com.github.lmfirefly.flycat.presentation.component.GlassPopupHost
+import com.github.lmfirefly.flycat.presentation.component.GlassEntriesMenu
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopIconButton
@@ -90,6 +89,7 @@ import com.github.lmfirefly.flycat.presentation.component.misc.Title
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
 import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.icon.flycat.CircleFadingArrowUp
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.navigation.Route
@@ -106,6 +106,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
@@ -114,8 +116,6 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Edit
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private fun Provider.VehicleType.localizedDisplayName(): String = when (this) {
@@ -345,46 +345,35 @@ private fun ProviderCard(
                     Box {
                         ProviderGlassButton(
                             text = FlyTxt.Providers.Action.Operation,
-                            icon = MiuixIcons.Glass.Edit,
+                            icon = MiuixSymbol.Edit,
                             enabled = !isUpdating,
                             anchor = actionsAnchor,
                             onClick = { showPopup.value = true },
                         )
-                        GlassPopupHost(
+                        GlassEntriesMenu(
                             show = showPopup.value,
                             onDismissRequest = { showPopup.value = false },
                             anchor = actionsAnchor,
                             anchorContent = {
                                 ProviderGlassButtonContent(
                                     text = FlyTxt.Providers.Action.Operation,
-                                    icon = MiuixIcons.Glass.Edit,
+                                    icon = MiuixSymbol.Edit,
                                     enabled = !isUpdating,
                                     tint = MiuixTheme.colorScheme.primary,
                                 )
                             },
-                        ) {
-                            GlassMenuItem(
-                                text = FlyTxt.Providers.Action.View,
-                                onClick = {
-                                    showPopup.value = false
-                                    onView()
-                                },
-                            )
-                            GlassMenuItem(
-                                text = FlyTxt.Providers.Action.Update,
-                                onClick = {
-                                    showPopup.value = false
-                                    onUpdate()
-                                },
-                            )
-                            GlassMenuItem(
-                                text = FlyTxt.Providers.Action.Upload,
-                                onClick = {
-                                    showPopup.value = false
-                                    filePicker.launch("*/*")
-                                },
-                            )
-                        }
+                            entries = remember(onView, onUpdate) {
+                                listOf(
+                                    DropdownEntry(
+                                        items = listOf(
+                                            DropdownItem(text = FlyTxt.Providers.Action.View, onClick = onView),
+                                            DropdownItem(text = FlyTxt.Providers.Action.Update, onClick = onUpdate),
+                                            DropdownItem(text = FlyTxt.Providers.Action.Upload, onClick = { filePicker.launch("*/*") }),
+                                        ),
+                                    ),
+                                )
+                            },
+                        )
                     }
                 }
             }

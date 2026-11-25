@@ -65,6 +65,7 @@ data class ConnectionState(
     val isRefreshing: Boolean = false,
     val searchQuery: String = "",
     val sortBy: ConnectionSortMode = ConnectionSortMode.Time,
+    val sortAscending: Boolean = ConnectionSortMode.Time.defaultAscending,
     val selectedTab: ConnectionTab = ConnectionTab.ACTIVE,
     val error: String? = null,
 ) {
@@ -93,25 +94,28 @@ class ConnectionViewModel(
         const val UNKNOWN_APP_NAME: String = AppIdentityReader.UNKNOWN_APP_NAME
     }
 
-    val filteredConnections: StateFlow<List<ConnectionCardItem>> = state
+    /** 左右滑动切换要求两个标签页可同时呈现，因此一次性生成活动中/已关闭两份列表，而不是只算当前选中标签。 */
+    val filteredConnectionsByTab: StateFlow<Map<ConnectionTab, List<ConnectionCardItem>>> = state
         .map { currentState ->
-            val connections = when (currentState.selectedTab) {
-                ConnectionTab.ACTIVE -> currentState.snapshot?.connections ?: emptyList()
-                ConnectionTab.CLOSED -> ConnectionHistoryManager.getClosedConnections()
-            }
-            pollingUseCase.buildFilteredConnections(
+            val connectionSpeeds = currentState.connectionSpeeds.mapValues { Pair(it.value.uploadPerSecond, it.value.downloadPerSecond) }
+            fun buildFiltered(connections: List<ConnectionInfo>, showSpeeds: Boolean) = pollingUseCase.buildFilteredConnections(
                 connections = connections,
                 searchQuery = currentState.searchQuery,
                 sortBy = currentState.sortBy,
-                connectionSpeeds = currentState.connectionSpeeds.mapValues { Pair(it.value.uploadPerSecond, it.value.downloadPerSecond) },
-                showSpeeds = currentState.selectedTab == ConnectionTab.ACTIVE,
+                sortAscending = currentState.sortAscending,
+                connectionSpeeds = connectionSpeeds,
+                showSpeeds = showSpeeds,
+            )
+            mapOf(
+                ConnectionTab.ACTIVE to buildFiltered(currentState.snapshot?.connections.orEmpty(), showSpeeds = true),
+                ConnectionTab.CLOSED to buildFiltered(ConnectionHistoryManager.getClosedConnections(), showSpeeds = false),
             )
         }
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
+            initialValue = emptyMap(),
         )
 
     fun resetHistory() {
@@ -176,7 +180,13 @@ class ConnectionViewModel(
     }
 
     fun setSortBy(sort: ConnectionSort) {
-        updateState { it.copy(sortBy = sort) }
+        updateState { current ->
+            if (current.sortBy == sort) {
+                current.copy(sortAscending = !current.sortAscending)
+            } else {
+                current.copy(sortBy = sort, sortAscending = sort.defaultAscending)
+            }
+        }
     }
 
     fun setTab(tab: ConnectionTab) {

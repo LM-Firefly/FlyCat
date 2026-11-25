@@ -67,8 +67,7 @@ import com.github.lmfirefly.flycat.feature.home.presentation.viewmodel.HomeProxy
 import com.github.lmfirefly.flycat.feature.home.presentation.viewmodel.HomeViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.GlassCapsuleSurface
-import com.github.lmfirefly.flycat.presentation.component.GlassMenuItem
-import com.github.lmfirefly.flycat.presentation.component.GlassPopupHost
+import com.github.lmfirefly.flycat.presentation.component.GlassEntriesMenu
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Activity
 import com.github.lmfirefly.flycat.presentation.icon.flycat.PlaneTakeoff
@@ -79,6 +78,8 @@ import com.github.lmfirefly.flycat.presentation.icon.flycat.Wifi
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Zashboard
 import com.github.lmfirefly.flycat.presentation.theme.AnimationSpecs
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
@@ -108,10 +109,7 @@ fun TrafficDisplay(
 ) {
     val spacing = AppTheme.spacing
     val componentSizes = AppTheme.sizes
-    Column(
-        modifier = modifier.fillMaxWidth().padding(top = componentSizes.homeTrafficTopPadding, bottom = spacing.space16),
-        verticalArrangement = Arrangement.spacedBy(spacing.space24),
-    ) {
+    Column(modifier = modifier.fillMaxWidth().padding(top = componentSizes.homeTrafficTopPadding, bottom = spacing.space16), verticalArrangement = Arrangement.spacedBy(spacing.space24)) {
         DownloadSection(
             downloadSpeed = trafficNow.download,
             profileName = profileName,
@@ -123,7 +121,6 @@ fun TrafficDisplay(
             onTunnelModeClick = onTunnelModeClick,
             onTunnelModeSelected = onTunnelModeSelected,
         )
-
         UploadSection(
             uploadSpeed = trafficNow.upload,
             controlState = controlState,
@@ -139,35 +136,14 @@ fun TrafficDisplay(
 }
 
 @Composable
-private fun DownloadSection(
-    downloadSpeed: Long,
-    profileName: String?,
-    tunnelMode: TunnelState.Mode?,
-    currentProfileId: String?,
-    profileOptions: List<Profile>,
-    onProfileNameClick: () -> Unit = {},
-    onProfileSelected: (String) -> Unit = {},
-    onTunnelModeClick: () -> Unit = {},
-    onTunnelModeSelected: (TunnelState.Mode) -> Unit = {},
-) {
+private fun DownloadSection(downloadSpeed: Long, profileName: String?, tunnelMode: TunnelState.Mode?, currentProfileId: String?, profileOptions: List<Profile>, onProfileNameClick: () -> Unit = {}, onProfileSelected: (String) -> Unit = {}, onTunnelModeClick: () -> Unit = {}, onTunnelModeSelected: (TunnelState.Mode) -> Unit = {}) {
     val spacing = AppTheme.spacing
     val componentSizes = AppTheme.sizes
-
     Column(horizontalAlignment = Alignment.Start) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = componentSizes.statusCapsuleHeight),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = FlyTxt.Home.Traffic.DownloadLong,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 14.sp),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-
+        Row(modifier = Modifier.fillMaxWidth().heightIn(min = componentSizes.statusCapsuleHeight), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(text = FlyTxt.Home.Traffic.DownloadLong, style = MiuixTheme.textStyles.footnote1.copy(fontSize = 14.sp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             ProfileModeBadge(profileName = profileName, tunnelMode = tunnelMode, currentProfileId = currentProfileId, profileOptions = profileOptions, onProfileNameClick = onProfileNameClick, onProfileSelected = onProfileSelected, onTunnelModeClick = onTunnelModeClick, onTunnelModeSelected = onTunnelModeSelected)
         }
-
         SpeedValue(speed = downloadSpeed)
     }
 }
@@ -190,39 +166,25 @@ private fun ProfileModeBadge(profileName: String?, tunnelMode: TunnelState.Mode?
             }
         }
         GlassCapsuleSurface(anchor = profileMenuAnchor, cornerRadius = 14.dp, fallbackColor = MiuixTheme.colorScheme.primary.copy(alpha = opacity.subtle), modifier = Modifier.heightIn(min = 28.dp).widthIn(max = 200.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = { onProfileNameClick(); if (enabledProfiles.isNotEmpty()) { showProfilePopup = true } }), content = profileChipContent)
-        GlassPopupHost(
+        GlassEntriesMenu(
             show = showProfilePopup,
             onDismissRequest = { showProfilePopup = false },
             anchor = profileMenuAnchor,
             anchorContent = profileChipContent,
             sizing = GlassPopupSizing(minWidth = 188.dp, maxWidth = 280.dp),
-        ) {
-            enabledProfiles.forEach { profile ->
-                GlassMenuItem(
-                    text = profile.name,
-                    selected = currentProfileId == profile.uuid.toString(),
-                    onClick = { showProfilePopup = false; onProfileSelected(profile.uuid.toString()) },
-                )
-            }
-        }
+            entries = remember(enabledProfiles, currentProfileId) { listOf(DropdownEntry(items = enabledProfiles.map { profile -> DropdownItem(text = profile.name, selected = currentProfileId == profile.uuid.toString(), onClick = { onProfileSelected(profile.uuid.toString()) }) })) },
+        )
         Box(modifier = Modifier.size(spacing.space4).background(MiuixTheme.colorScheme.primary, CircleShape))
         val modeMenuAnchor = rememberGlassPopupAnchor()
-        val modeChipContent: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(spacing.space6)) {
-                Text(text = tunnelMode.toDisplayName(), style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MiuixTheme.colorScheme.primary)
-            }
-        }
+        val modeChipContent: @Composable () -> Unit = { Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(spacing.space6)) { Text(text = tunnelMode.toDisplayName(), style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = MiuixTheme.colorScheme.primary) } }
         GlassCapsuleSurface(anchor = modeMenuAnchor, cornerRadius = 14.dp, fallbackColor = MiuixTheme.colorScheme.primary.copy(alpha = opacity.subtle), modifier = Modifier.heightIn(min = 28.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = { onTunnelModeClick(); showModePopup = true }), content = modeChipContent)
-        GlassPopupHost(
+        GlassEntriesMenu(
             show = showModePopup,
             onDismissRequest = { showModePopup = false },
             anchor = modeMenuAnchor,
             anchorContent = modeChipContent,
-        ) {
-            modeOptions.forEach { mode ->
-                GlassMenuItem(text = mode.toDisplayName(), selected = mode == tunnelMode, onClick = { showModePopup = false; onTunnelModeSelected(mode) })
-            }
-        }
+            entries = remember(modeOptions, tunnelMode) { listOf(DropdownEntry(items = modeOptions.map { mode -> DropdownItem(text = mode.toDisplayName(), selected = mode == tunnelMode, onClick = { onTunnelModeSelected(mode) }) })) },
+        )
     }
 }
 
@@ -230,24 +192,10 @@ private fun ProfileModeBadge(profileName: String?, tunnelMode: TunnelState.Mode?
 private fun SpeedValue(speed: Long) {
     val spacing = AppTheme.spacing
     val opacity = AppTheme.opacity
-
     val (value, unit) = formatBytesForDisplay(speed)
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(
-            text = value,
-            style = MiuixTheme.textStyles.headline1.copy(
-                fontSize = trafficValueFontSize,
-                lineHeight = trafficValueFontSize,
-                letterSpacing = trafficValueLetterSpacing,
-            ),
-            color = MiuixTheme.colorScheme.primary,
-        )
-        Text(
-            text = unit,
-            style = MiuixTheme.textStyles.title2.copy(fontSize = trafficUnitFontSize),
-            color = MiuixTheme.colorScheme.primary.copy(alpha = opacity.medium),
-            modifier = Modifier.padding(bottom = spacing.space14, start = spacing.space8),
-        )
+        Text(text = value, style = MiuixTheme.textStyles.headline1.copy(fontSize = trafficValueFontSize, lineHeight = trafficValueFontSize, letterSpacing = trafficValueLetterSpacing), color = MiuixTheme.colorScheme.primary)
+        Text(text = unit, style = MiuixTheme.textStyles.title2.copy(fontSize = trafficUnitFontSize), color = MiuixTheme.colorScheme.primary.copy(alpha = opacity.medium), modifier = Modifier.padding(bottom = spacing.space14, start = spacing.space8))
     }
 }
 
@@ -256,46 +204,16 @@ private val trafficValueLetterSpacing = (-3).sp
 private val trafficUnitFontSize = 24.sp
 
 @Composable
-private fun UploadSection(
-    uploadSpeed: Long,
-    controlState: HomeProxyControlState,
-    runMode: RunMode,
-    isEnabled: Boolean,
-    isRemoteController: Boolean,
-    onClick: () -> Unit,
-    onRunModeClick: () -> Unit = {},
-    onRunModeSelected: (RunMode) -> Unit = {},
-    onOpenDashboard: (() -> Unit)? = null,
-) {
+private fun UploadSection(uploadSpeed: Long, controlState: HomeProxyControlState, runMode: RunMode, isEnabled: Boolean, isRemoteController: Boolean, onClick: () -> Unit, onRunModeClick: () -> Unit = {}, onRunModeSelected: (RunMode) -> Unit = {}, onOpenDashboard: (() -> Unit)? = null) {
     val spacing = AppTheme.spacing
-
     val (value, unit) = formatBytesForDisplay(uploadSpeed)
     val isRunning = controlState == HomeProxyControlState.Running
-    Column(
-        horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(spacing.space12),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.space12),
-        ) {
-            Text(
-                text = FlyTxt.Home.Traffic.UploadLong,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 14.sp),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Text(
-                text = "$value $unit",
-                style = MiuixTheme.textStyles.title2.copy(fontSize = 20.sp),
-                color = MiuixTheme.colorScheme.primary,
-            )
+    Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(spacing.space12)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space12)) {
+            Text(text = FlyTxt.Home.Traffic.UploadLong, style = MiuixTheme.textStyles.footnote1.copy(fontSize = 14.sp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            Text(text = "$value $unit", style = MiuixTheme.textStyles.title2.copy(fontSize = 20.sp), color = MiuixTheme.colorScheme.primary)
         }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(spacing.space8),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.animateContentSize(tween(AnimationSpecs.DURATION_FAST, easing = AnimationSpecs.EmphasizedDecelerate)),
-        ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(spacing.space8), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.animateContentSize(tween(AnimationSpecs.DURATION_FAST, easing = AnimationSpecs.EmphasizedDecelerate))) {
             ProxyStatusCapsule(controlState = controlState, isEnabled = isEnabled, isRemoteController = isRemoteController, onClick = onClick)
             AnimatedVisibility(
                 visible = isRunning,
@@ -326,20 +244,21 @@ private fun ProxyTypeCapsule(runMode: RunMode, isEnabled: Boolean, onRunModeClic
         }
     }
     GlassCapsuleSurface(anchor = runModeMenuAnchor, cornerRadius = componentSizes.statusCapsuleHeight / 2, fallbackColor = primary.copy(alpha = opacity.subtle), modifier = Modifier.height(componentSizes.statusCapsuleHeight).clickable(enabled = isEnabled, interactionSource = interactionSource, indication = null, role = Role.Button, onClick = { onRunModeClick(); showPopup = true }), content = runModeChipContent)
-    GlassPopupHost(
+    GlassEntriesMenu(
         show = showPopup,
         onDismissRequest = { showPopup = false },
         anchor = runModeMenuAnchor,
         anchorContent = runModeChipContent,
-    ) {
-        runModeOptions.forEach { mode ->
-            GlassMenuItem(
-                text = when (mode) { RunMode.VpnService -> FlyTxt.Home.RunMode.Vpn; RunMode.Tun -> FlyTxt.Home.RunMode.Tun; RunMode.Ebpf -> FlyTxt.Home.RunMode.Ebpf },
-                selected = mode == runMode,
-                onClick = { showPopup = false; onRunModeSelected(mode) },
+        entries = remember(runModeOptions, runMode) {
+            listOf(
+                DropdownEntry(
+                    items = runModeOptions.map { mode ->
+                        DropdownItem(text = when (mode) { RunMode.VpnService -> FlyTxt.Home.RunMode.Vpn; RunMode.Tun -> FlyTxt.Home.RunMode.Tun; RunMode.Ebpf -> FlyTxt.Home.RunMode.Ebpf }, selected = mode == runMode, onClick = { onRunModeSelected(mode) })
+                    },
+                ),
             )
-        }
-    }
+        },
+    )
 }
 
 @Composable

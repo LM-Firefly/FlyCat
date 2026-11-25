@@ -29,6 +29,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +53,7 @@ import com.github.lmfirefly.flycat.feature.settings.presentation.viewmodel.AppSe
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.GlassDropdownOption
 import com.github.lmfirefly.flycat.presentation.component.GlassDropdownPreference
+import com.github.lmfirefly.flycat.presentation.component.GlassSliderPreference
 import com.github.lmfirefly.flycat.presentation.component.card.Card
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppActionBottomSheet
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppBottomSheetCloseAction
@@ -62,7 +67,6 @@ import com.github.lmfirefly.flycat.presentation.theme.noiseText
 import com.github.lmfirefly.flycat.presentation.theme.parseBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.serializeBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.sliderText
-import top.yukonga.miuix.kmp.preference.SliderPreference
 
 /**
  * 「应用背景」弹窗（原独立设置页）：背景模式（关闭／OS2、OS3 动态渐变／壁纸图片）与壁纸来源，
@@ -81,25 +85,12 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
     val context = LocalContext.current
     var showUrlInputDialog by remember { mutableStateOf(false) }
     var urlInput by remember { mutableStateOf("") }
-    val wallpaperPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        val _ = runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        }
-        navigator.push(
-            Route.MoeWallpaperCrop(
-                wallpaperUri = uri.toString(),
-                initialZoom = wallpaperZoom,
-                initialBiasX = wallpaperBiasX,
-                initialBiasY = wallpaperBiasY,
-            )
-        )
+    val wallpaperPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        uri -> uri ?: return@rememberLauncherForActivityResult
+            val _ = runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        navigator.push(Route.MoeWallpaperCrop(wallpaperUri = uri.toString(), initialZoom = wallpaperZoom, initialBiasX = wallpaperBiasX, initialBiasY = wallpaperBiasY))
     }
     val update: (BlurThemeSettings) -> Unit = remember(viewModel) { { next -> viewModel.blurTheme.set(serializeBlurTheme(next)) } }
-
     AppActionBottomSheet(
         show = show,
         title = FlyTxt.AppSettings.Interface.AppBackgroundTitle,
@@ -109,7 +100,7 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
     ) {
         val style = theme.progressive
         val directionNames = remember { listOf("Top", "Bottom", "Left", "Right") }
-        Card(modifier = Modifier.fillMaxWidth(), applyHorizontalPadding = false) {
+        Card(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), applyHorizontalPadding = false) {
             GlassDropdownPreference(
                 title = FlyTxt.AppSettings.Interface.AppBackgroundTitle,
                 summary = FlyTxt.AppSettings.Interface.AppBackgroundSummary,
@@ -158,35 +149,35 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
                 selected = style.blendMode,
                 onSelected = { update(theme.copy(progressive = style.copy(blendMode = it))) },
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.BlurRadius,
                 valueText = "${style.blurRadius.toInt()}",
                 value = style.blurRadius / 50f,
                 onValueChange = { update(theme.copy(progressive = style.copy(blurRadius = it * 50f))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.Noise,
                 valueText = noiseText(style.noise),
                 value = style.noise / 0.1f,
                 onValueChange = { update(theme.copy(progressive = style.copy(noise = it * 0.1f))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.Start,
                 valueText = sliderText(style.start),
                 value = style.start,
                 onValueChange = { update(theme.copy(progressive = style.copy(start = it))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.End,
                 valueText = sliderText(style.end),
                 value = style.end,
                 onValueChange = { update(theme.copy(progressive = style.copy(end = it))) },
                 insideMargin = PaddingValues(16.dp, 16.dp, 16.dp, 0.dp),
             )
-            SliderPreference(
+            GlassSliderPreference(
                 title = FlyTxt.AppSettings.BlurEffects.Curve,
                 valueText = sliderText(style.curve),
                 value = (style.curve - 0.25f) / 2.75f,
@@ -195,7 +186,6 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
             )
         }
     }
-
     if (showUrlInputDialog) {
         RemoteWallpaperUrlDialog(
             show = showUrlInputDialog,
@@ -204,14 +194,7 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
             onConfirm = { url ->
                 showUrlInputDialog = false
                 urlInput = url
-                navigator.push(
-                    Route.MoeWallpaperCrop(
-                        wallpaperUri = url,
-                        initialZoom = wallpaperZoom,
-                        initialBiasX = wallpaperBiasX,
-                        initialBiasY = wallpaperBiasY,
-                    )
-                )
+                navigator.push(Route.MoeWallpaperCrop(wallpaperUri = url, initialZoom = wallpaperZoom, initialBiasX = wallpaperBiasX, initialBiasY = wallpaperBiasY))
             },
         )
     }
@@ -219,24 +202,15 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
 
 @Composable
 private fun RemoteWallpaperUrlDialog(show: Boolean, initialUrl: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var url by remember { mutableStateOf(initialUrl) }
+    val urlState = rememberTextFieldState(initialText = initialUrl)
     AppFormDialog(
         show = show,
         title = FlyTxt.AppSettings.Interface.HomeWallpaperUrlDialogTitle,
         onDismissRequest = onDismiss,
         onConfirm = {
-            val trimmed = url.trim()
+            val trimmed = urlState.text.toString().trim()
             if (trimmed.isNotEmpty()) onConfirm(trimmed)
         },
         scrollable = false,
-    ) {
-        GlassTextField(
-            value = url,
-            onValueChange = { url = it },
-            label = "https://example.com/image.jpg",
-            useLabelAsPlaceholder = true,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    ) { GlassTextField(state = urlState, label = "https://example.com/image.jpg", useLabelAsPlaceholder = true, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth()) }
 }

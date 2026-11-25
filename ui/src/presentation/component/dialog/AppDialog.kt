@@ -29,18 +29,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.themeCardCornerRadius
-import top.yukonga.miuix.kmp.glass.glassDialogSurface
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.layout.DialogDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-
-
-object AppDialogDefaults {
-    @Composable fun titleColor(): Color = DialogDefaults.titleColor()
-    @Composable fun summaryColor(): Color = DialogDefaults.summaryColor()
-    @Composable fun backgroundColor(): Color = AppBottomSheetDefaults.backgroundColor()
-    val outsideMargin: DpSize get() = DialogDefaults.outsideMargin
-    val insideMargin: DpSize get() = DialogDefaults.insideMargin
-}
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun AppDialog(
@@ -48,42 +39,40 @@ fun AppDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = "",
-    titleColor: Color = AppDialogDefaults.titleColor(),
+    titleColor: Color = DialogDefaults.titleColor(),
     summary: String? = null,
-    summaryColor: Color = AppDialogDefaults.summaryColor(),
-    backgroundColor: Color = AppDialogDefaults.backgroundColor(),
+    summaryColor: Color = DialogDefaults.summaryColor(),
+    backgroundColor: Color = AppBottomSheetDefaults.backgroundColor(),
     enableWindowDim: Boolean = true,
     onDismissFinished: (() -> Unit)? = null,
-    outsideMargin: DpSize = AppDialogDefaults.outsideMargin,
-    insideMargin: DpSize = AppDialogDefaults.insideMargin,
+    outsideMargin: DpSize = DialogDefaults.outsideMargin,
+    insideMargin: DpSize = DialogDefaults.insideMargin,
     cornerRadius: Dp = themeCardCornerRadius(),
     defaultWindowInsetsPadding: Boolean = true,
     renderInRootScaffold: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val pageWallpaperBackdrop = LocalGlassBackdrop.current
-    OverlayDialog(
+    GlassDialog(
+        onDismissRequest = onDismissRequest,
         show = show,
+        backdrop = pageWallpaperBackdrop,
         modifier = modifier,
-        surface = glassDialogSurface(
-            backdrop = pageWallpaperBackdrop,
-            material = AppBottomSheetDefaults.material(),
-            stroke = AppBottomSheetDefaults.stroke(),
-            containerColor = backgroundColor,
-        ),
+        enableWindowDim = enableWindowDim,
+        defaultWindowInsetsPadding = defaultWindowInsetsPadding,
+        renderInRootScaffold = renderInRootScaffold,
         title = title,
         titleColor = titleColor,
         summary = summary,
         summaryColor = summaryColor,
-        backgroundColor = Color.Transparent,
-        enableWindowDim = enableWindowDim,
-        onDismissRequest = onDismissRequest,
-        onDismissFinished = onDismissFinished,
+        cornerRadius = cornerRadius,
         outsideMargin = outsideMargin,
         insideMargin = insideMargin,
-        cornerRadius = cornerRadius,
-        defaultWindowInsetsPadding = defaultWindowInsetsPadding,
-        renderInRootScaffold = renderInRootScaffold,
+        material = AppBottomSheetDefaults.material(),
+        stroke = AppBottomSheetDefaults.stroke(),
+        containerColor = backgroundColor,
+        dimColor = MiuixTheme.colorScheme.windowDimming,
+        onDismissFinished = onDismissFinished,
         content = {
             // 内容玻璃采样页面壁纸层（跨层安全，卡片同款）；不采样自身内容层（HyperOS 自采样递归崩）。
             CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) {

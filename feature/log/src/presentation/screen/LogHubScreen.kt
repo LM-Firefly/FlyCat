@@ -49,6 +49,7 @@ import com.github.lmfirefly.flycat.presentation.component.card.Card
 import com.github.lmfirefly.flycat.presentation.component.layout.ScreenLazyColumn
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
 import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.navigation.Route
 import com.github.lmfirefly.flycat.presentation.theme.AnimationSpecs
@@ -57,13 +58,11 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.pressable
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 
-/** 双入口日志中心（"设置 → 日志"）：一个条目进入实时 mihomo 日志预览，另一个进入应用/崩溃日志文件列表；底部另提供「日志级别」设置项。 */
+/** 双入口日志中心（"设置 → 日志"）：一个条目进入实时 mihomo 日志预览，另一个进入应用/崩溃日志文件列表。 */
 @Composable
 fun LogHubScreen(navigator: Navigator) {
     val scrollBehavior = MiuixScrollBehavior()
@@ -129,7 +128,7 @@ private fun LogHubEntry(index: Int, title: String, summary: String, onClick: () 
                     )
                 }
                 Icon(
-                    imageVector = MiuixIcons.Basic.ArrowRight,
+                    imageVector = MiuixSymbol.Next,
                     contentDescription = null,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.size(18.dp),
