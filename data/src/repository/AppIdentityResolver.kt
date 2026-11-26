@@ -201,6 +201,6 @@ class AppIdentityResolver(context: Context) : AppIdentityReader {
     }
 
     fun close() {
-        runCatching { appContext.unregisterReceiver(packageChangeReceiver) }
+        val _ = runCatching { appContext.unregisterReceiver(packageChangeReceiver) }
     }
 }

@@ -64,7 +64,7 @@ object PairingNotification {
     }
     /** 结束配对会话并撤下通知。 */
     fun stop(context: Context) {
-        runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+        val _ = runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
     }
     /** 通知入口的配对会话执行（进程级协程；广播接收器只投递不等待，规避 ANR 窗口截断）。 */
     fun launchPairing(context: Context, pairingCode: String, pairingPort: Int?) {
@@ -153,7 +153,7 @@ object PairingNotification {
         ).build()
     }
     private fun ensureChannel(context: Context) {
-        runCatching {
+        val _ = runCatching {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(
                 NotificationChannel(

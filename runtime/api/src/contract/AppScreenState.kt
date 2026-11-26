@@ -39,7 +39,7 @@ object AppScreenState {
         if (!initialized.compareAndSet(false, true)) return
         val ctx = context.applicationContext ?: context
         appContext = ctx
-        runCatching {
+        val _ = runCatching {
             val pm = ctx.getSystemService(PowerManager::class.java)
             _screenOn.value = pm?.isInteractive != false
         }
@@ -58,7 +58,7 @@ object AppScreenState {
     fun destroy() {
         if (!initialized.compareAndSet(true, false)) return
         appContext?.let { appContext ->
-            runCatching { appContext.unregisterReceiver(receiver) }
+            val _ = runCatching { appContext.unregisterReceiver(receiver) }
         }
         appContext = null
         _screenOn.value = true

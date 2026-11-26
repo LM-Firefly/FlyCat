@@ -65,7 +65,7 @@ object RootTunController {
      */
     private val stateObserver = object : IRootTunStateObserver.Stub() {
         override fun onStatusChanged(statusJson: String) {
-            runCatching {
+            val _ = runCatching {
                 RootTunStatusFlow.update(rootTunDecode<RootTunStatus>(statusJson))
             }
         }
@@ -73,10 +73,10 @@ object RootTunController {
 
     init {
         binding.afterBind { service ->
-            runCatching { (service as IRootTunService).registerStateObserver(stateObserver) }
+            val _ = runCatching { (service as IRootTunService).registerStateObserver(stateObserver) }
         }
         binding.beforeUnbind { service ->
-            runCatching { (service as IRootTunService).unregisterStateObserver(stateObserver) }
+            val _ = runCatching { (service as IRootTunService).unregisterStateObserver(stateObserver) }
         }
     }
 
@@ -168,7 +168,7 @@ object RootTunController {
             }
 
             return try {
-                runCatching { RootTunStatusFlow.update(queryStatus(context)) }
+                val _ = runCatching { RootTunStatusFlow.update(queryStatus(context)) }
                 trace += "ROOT_TUN controller: total=${System.currentTimeMillis() - startedAt}ms"
                 result
             } catch (error: Throwable) {
@@ -180,8 +180,8 @@ object RootTunController {
                         rootTunDecode<RootTunOperationResult>(resultJson)
                     }.getOrNull()
                 }
-                runCatching { rootTunForegroundService.stop(appContext) }
-                runCatching { RootService.stop(createIntent(appContext)) }
+                val _ = runCatching { rootTunForegroundService.stop(appContext) }
+                val _ = runCatching { RootService.stop(createIntent(appContext)) }
                 disconnect()
 
                 val message = buildString {
@@ -226,7 +226,7 @@ object RootTunController {
                 )
             }
             if (result.success) {
-                runCatching { RootTunStatusFlow.update(queryStatus(appContext)) }
+                val _ = runCatching { RootTunStatusFlow.update(queryStatus(appContext)) }
             }
             return result
         } finally {
@@ -356,8 +356,8 @@ object RootTunController {
         error: String,
     ) {
         RootTunStatusFlow.markIdle(error)
-        runCatching { rootTunForegroundService.stop(context) }
-        runCatching { RootService.stop(createIntent(context)) }
+        val _ = runCatching { rootTunForegroundService.stop(context) }
+        val _ = runCatching { RootService.stop(createIntent(context)) }
         disconnect()
     }
 }

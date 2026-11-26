@@ -167,7 +167,7 @@ class RootTunStatePublisher(private val store: RootTunStateStore) {
 
     fun register(observer: IRootTunStateObserver) {
         observers.register(observer)
-        runCatching { observer.onStatusChanged(encode(store.snapshot())) }
+        val _ = runCatching { observer.onStatusChanged(encode(store.snapshot())) }
     }
 
     fun unregister(observer: IRootTunStateObserver) {
@@ -179,7 +179,7 @@ class RootTunStatePublisher(private val store: RootTunStateStore) {
         val count = observers.beginBroadcast()
         try {
             for (i in 0 until count) {
-                runCatching { observers.getBroadcastItem(i).onStatusChanged(json) }
+                val _ = runCatching { observers.getBroadcastItem(i).onStatusChanged(json) }
             }
         } finally {
             observers.finishBroadcast()

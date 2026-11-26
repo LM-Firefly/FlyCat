@@ -340,7 +340,7 @@ class CompiledConfigPipeline(private val context: Context) {
             error("Runtime override file unreadable id=${profileUuid.safeLogHash()} reason=${it.message.safeNativeDiagnostic()}")
         }
         if (content.isBlank()) {
-            runCatching { file.delete() }
+            val _ = runCatching { file.delete() }
             return null
         }
         return file

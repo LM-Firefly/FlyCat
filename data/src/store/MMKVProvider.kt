@@ -44,8 +44,8 @@ class MMKVProvider : BulkStoreReset, StoreSynchronizer {
     override fun clearStore(id: String) { getMMKV(id).clearAll() }
     /** Synchronize all MMKV data to disk. Call before [kotlin.system.exitProcess]. */
     override fun syncAll() {
-        activeInstances.values.forEach { runCatching { it.sync() } }
+        activeInstances.values.forEach { val _ = runCatching { it.sync() } }
         // Also sync the default instance which may hold data from non-managed stores
-        runCatching { MMKV.defaultMMKV().sync() }
+        val _ = runCatching { MMKV.defaultMMKV().sync() }
     }
 }

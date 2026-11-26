@@ -139,7 +139,7 @@ object RootTunReloadScheduler {
     }
 
     private fun notifyFailure(context: Context, error: String) {
-        runCatching {
+        val _ = runCatching {
             context.sendBroadcast(
                 Intent(Intents.actionRootRuntimeFailed(context.packageName))
                     .setPackage(context.packageName)

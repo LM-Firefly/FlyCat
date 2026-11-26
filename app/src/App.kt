@@ -91,7 +91,7 @@ class App : Application() {
         /** priv-kit 接入要求：全局豁免 hidden API。
          * 配对协议反射平台 conscrypt 的隐藏方法 (Conscrypt.exportKeyingMaterial)，被 hidden API enforcement 屏蔽时表现为 NoSuchMethodError。
          * release 的 pack 加载器也会豁免，此处幂等兼容 debug 构建。 */
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { runCatching { HiddenApiBypass.addHiddenApiExemptions("L") } }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { val _ = runCatching { HiddenApiBypass.addHiddenApiExemptions("L") } }
         // 只压 so 方案：解载 XZ 原生载荷并注入 classloader 搜索路径（必须在 HiddenApiBypass 之后）。
         NativeLibraryLoader.installCompressedNativeLibs(this)
     }
@@ -355,7 +355,7 @@ class App : Application() {
             assets.open(assetName).use { input -> XZInputStream(input.buffered()).use { xz -> target.outputStream().buffered().use { output -> xz.copyTo(output) } } }
             true
         }.getOrElse { error ->
-            runCatching { if (target.exists()) target.delete() }
+            val _ = runCatching { if (target.exists()) target.delete() }
             Timber.w(error, "Geo asset extract failed: %s", assetName)
             false
         }

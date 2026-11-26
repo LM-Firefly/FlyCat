@@ -273,10 +273,10 @@ class ClashGateway(
             rootLogJob?.cancel()
             if (observer == null) {
                 rootLogSeq = 0L
-                scope.launch { runCatching { RootTunController.setLogConsumerActive(appContext, false) } }
+                scope.launch { val _ = runCatching { RootTunController.setLogConsumerActive(appContext, false) } }
                 return
             }
-            scope.launch { runCatching { RootTunController.setLogConsumerActive(appContext, true) } }
+            scope.launch { val _ = runCatching { RootTunController.setLogConsumerActive(appContext, true) } }
             rootLogJob = scope.launch {
                 PollingTimers.ticks(PollingTimerSpecs.RuntimeRootLogPolling)
                     .throttleByScene(

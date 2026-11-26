@@ -1004,7 +1004,7 @@ fun buildPresetTemplateYaml(selection: OverridePresetTemplateSelection): String 
     }
 
     val yamlContent = YamlCodec.dumpMap(document)
-    runCatching {
+    val _ = runCatching {
         YamlCodec.validate(yamlContent)
         YamlCodec.loadMap(yamlContent)
     }

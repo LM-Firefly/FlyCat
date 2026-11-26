@@ -407,7 +407,7 @@ private fun AccessControlOperationsMenu(
             ?.toString()
             .orEmpty()
         if (text.isNotEmpty()) {
-            onImportPackages(text)
+            val _ = onImportPackages(text)
         }
         Unit
     }

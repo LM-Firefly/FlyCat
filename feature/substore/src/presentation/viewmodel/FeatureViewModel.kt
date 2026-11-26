@@ -334,7 +334,7 @@ class FeatureViewModel(
                 val timeoutMillis = minutes * 60 * 1000L
                 delay(timeoutMillis)
                 showToast(FlyTxt.Feature.ServiceStatus.AutoClosed)
-                runCatching { SubStoreServiceController.stopService(application) }
+                val _ = runCatching { SubStoreServiceController.stopService(application) }
                 _autoCloseMode.value = AutoCloseMode.DISABLED
                 subStoreAutoCloseModeOrdinal.set(AutoCloseMode.DISABLED.ordinal)
             }

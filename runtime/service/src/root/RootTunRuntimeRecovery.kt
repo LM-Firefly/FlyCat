@@ -65,12 +65,12 @@ object RootTunRuntimeRecovery : RootTunRuntimeRecoveryContract {
         }
 
         StatusProvider.markRuntimeIdle(StatusProvider.runningMode ?: RunMode.Tun)
-        runCatching { RootTunService.stop(appContext) }
-        runCatching { RootService.stop(Intent(appContext, RootTunRootService::class.java)) }
+        val _ = runCatching { RootTunService.stop(appContext) }
+        val _ = runCatching { RootService.stop(Intent(appContext, RootTunRootService::class.java)) }
 
         if (!hadRuntime) return
 
-        runCatching {
+        val _ = runCatching {
             appContext.sendBroadcast(
                 Intent(Intents.actionClashStopped(appContext.packageName))
                     .setPackage(appContext.packageName)

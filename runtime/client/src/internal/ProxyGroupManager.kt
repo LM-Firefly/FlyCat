@@ -602,7 +602,7 @@ internal class ProxyGroupManager(
         }
         // 无论成功失败都调度刷新——配置文件切换后节点名可能已变，失败时也需要刷新以同步 UI 到实际后端状态。
         scope.launch {
-            runCatching {
+            val _ = runCatching {
                 delay(if (ok) 200L else 0L)
                 refreshGroupDirect(group, ProxySort.Default)
                 onScheduleFullRefresh(PROXY_SELECT_FULL_REFRESH_DELAY_MS)
@@ -624,7 +624,7 @@ internal class ProxyGroupManager(
         if (ok) {
             applyLocalForceSelection(group = group, proxyName = proxyName)
             scope.launch {
-                runCatching {
+                val _ = runCatching {
                     // 与 selectProxy 相同的宽限期，避免刷新过快覆盖乐观选择导致 UI 回跳
                     delay(200L)
                     refreshGroupDirect(group, ProxySort.Default)
@@ -743,7 +743,7 @@ internal class ProxyGroupManager(
             /** 刷新操作采用“即发即忘”方式，以便调用方能立即返回。 */
             /** 若 refreshProxyGroupsMutex 正被一个卡住的后台同步任务持有，此操作也不会被阻塞。 */
             scope.launch {
-                runCatching {
+                val _ = runCatching {
                     refreshGroupDirect(group, ProxySort.Default)
                     onScheduleFullRefresh(PROXY_SELECT_FULL_REFRESH_DELAY_MS)
                 }

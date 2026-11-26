@@ -185,7 +185,7 @@ class LogRecordService : Service() {
     private fun updateNotification() {
         val manager = NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
-        runCatching { manager.notify(NOTIFICATION_ID, createNotification()) }
+        val _ = runCatching { manager.notify(NOTIFICATION_ID, createNotification()) }
     }
 
     private fun stopRecording() {

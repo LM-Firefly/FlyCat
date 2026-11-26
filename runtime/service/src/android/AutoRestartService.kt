@@ -169,7 +169,7 @@ class AutoRestartService : Service() {
 
         // 在APK替换后清理遗留的eBPF桥接状态
         if (reason == REASON_PACKAGE_REPLACED) {
-            runCatching { EbpfBridgeMigration.clearLegacyBridgeState() }
+            val _ = runCatching { EbpfBridgeMigration.clearLegacyBridgeState() }
         }
 
         StartupTaskCoordinator.awaitWarmup()
@@ -269,7 +269,7 @@ class AutoRestartService : Service() {
     private suspend fun cleanupIncompleteRuntime(mode: RunMode) {
         when (mode) {
             RunMode.Tun, RunMode.Ebpf -> {
-                runCatching { RootTunServiceBridge.stop(this) }
+                val _ = runCatching { RootTunServiceBridge.stop(this) }
                 RootTunService.stop(this)
                 StatusProvider.markRuntimeIdle(mode)
             }

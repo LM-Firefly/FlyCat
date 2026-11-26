@@ -338,7 +338,7 @@ class HttpClashManager(
 
     override suspend fun healthCheck(group: String) {
         // Triggers a group delay test on the backend; the result body is ignored.
-        runCatching {
+        val _ = runCatching {
             request(
                 HttpMethod.Get,
                 "group",
@@ -401,7 +401,7 @@ class HttpClashManager(
 
     override suspend fun updateProvider(type: Provider.Type, name: String) {
         val category = if (type == Provider.Type.Proxy) "proxies" else "rules"
-        runCatching { request(HttpMethod.Put, "providers", category, name) }
+        val _ = runCatching { request(HttpMethod.Put, "providers", category, name) }
     }
 
     // ---- Lifecycle -------------------------------------------------------
@@ -432,7 +432,7 @@ class HttpClashManager(
                     while (isActive) {
                         val line = channel.readLine() ?: break
                         if (line.isBlank()) continue
-                        runCatching {
+                        val _ = runCatching {
                             val raw = json.decodeFromString<RawLogEntry>(line)
                             observer.newItem(
                                 LogMessage(

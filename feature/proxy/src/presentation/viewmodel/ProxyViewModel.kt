@@ -305,7 +305,7 @@ class ProxyViewModel(
         viewModelScope.launch {
             _testingProxyNames.update { it + proxyName }
             try {
-                runCatching { healthCheck.runProxyHealthCheck(groupName, proxyName) }
+                val _ = runCatching { healthCheck.runProxyHealthCheck(groupName, proxyName) }
                 delay(500L)
             } finally {
                 _testingProxyNames.update { it - proxyName }

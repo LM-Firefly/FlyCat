@@ -90,7 +90,7 @@ class RootTunService : BaseService() {
         remoteStartRejected = false
         when (intent?.action) {
             ACTION_STOP -> {
-                launch { runCatching { RootTunServiceBridge.stop(appContextOrSelf) } }
+                launch { val _ = runCatching { RootTunServiceBridge.stop(appContextOrSelf) } }
                 return START_NOT_STICKY
             }
 
@@ -267,7 +267,7 @@ class RootTunService : BaseService() {
             return currentNode
         }
         currentNodeUpdatedAt = now
-        runCatching {
+        val _ = runCatching {
             // 单次桥接调用取回全部组再本地解析，避免逐组跨进程往返。
             val groups = RootTunServiceBridge.queryAllProxyGroups(appContextOrSelf)
             currentNode = NotificationPresentationFactory.resolveNodeName(

@@ -42,7 +42,6 @@ plugins {
     id("com.android.application")
     kotlin("plugin.serialization")
     kotlin("plugin.compose")
-    id("com.google.devtools.ksp")
     id("com.mikepenz.aboutlibraries.plugin.android")
 }
 

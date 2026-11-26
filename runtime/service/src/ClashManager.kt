@@ -33,11 +33,11 @@ import com.github.lmfirefly.flycat.runtime.service.util.sendBroadcastSelf
  * Extracted from the former `ClashManager.requestStop()`.
  */
 fun Context.requestClashStop() {
-    runCatching { sendBroadcastSelf(Intent(Intents.actionClashRequestStop(packageName))) }
-    runCatching {
+    val _ = runCatching { sendBroadcastSelf(Intent(Intents.actionClashRequestStop(packageName))) }
+    val _ = runCatching {
         stopService(Intent(this, TunService::class.java))
     }
-    runCatching {
+    val _ = runCatching {
         Clash.stopHttp()
         Clash.stopTun()
         Clash.reset()

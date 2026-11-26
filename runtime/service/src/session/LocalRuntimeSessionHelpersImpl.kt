@@ -103,12 +103,12 @@ class LocalRuntimeSessionHelpersImpl(context: Context) : LocalRuntimeSessionHelp
                 action = actionClashRequestStop(packageName),
                 packageName = packageName,
             )
-        runCatching {
+        val _ = runCatching {
             Global.application.let { app ->
                 app.sendBroadcast(intent.setPackage(app.packageName))
             }
         }
-        runCatching {
+        val _ = runCatching {
             Global.application.let { app ->
                 app.stopService(Intent(app, TunService::class.java))
             }

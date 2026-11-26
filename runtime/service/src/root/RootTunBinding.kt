@@ -59,7 +59,7 @@ class RootTunBinding {
         // Declared before `shared`: companion properties initialize top to bottom.
         private val statusObserver = object : IRootTunStateObserver.Stub() {
             override fun onStatusChanged(statusJson: String) {
-                runCatching {
+                val _ = runCatching {
                     RootTunStatusFlow.update(rootTunDecode<RootTunStatus>(statusJson))
                 }
             }
@@ -71,10 +71,10 @@ class RootTunBinding {
          */
         val shared = RootTunBinding().apply {
             afterBind = { service ->
-                runCatching { service.registerStateObserver(statusObserver) }
+                val _ = runCatching { service.registerStateObserver(statusObserver) }
             }
             beforeUnbind = { service ->
-                runCatching { service.unregisterStateObserver(statusObserver) }
+                val _ = runCatching { service.unregisterStateObserver(statusObserver) }
             }
         }
     }
@@ -169,10 +169,10 @@ class RootTunBinding {
 
                 val resumeToken = adoptConnection(this, remote, continuation)
                 if (resumeToken == null) {
-                    mainHandler.post { runCatching { RootService.unbind(this) } }
+                    mainHandler.post { val _ = runCatching { RootService.unbind(this) } }
                     return
                 }
-                runCatching { afterBind?.invoke(remote) }
+                val _ = runCatching { afterBind?.invoke(remote) }
                 continuation.completeResume(resumeToken)
             }
 
@@ -201,7 +201,7 @@ class RootTunBinding {
         continuation.invokeOnCancellation {
             mainHandler.post {
                 clearConnection(newConnection)
-                runCatching { RootService.unbind(newConnection) }
+                val _ = runCatching { RootService.unbind(newConnection) }
             }
         }
 
@@ -218,7 +218,7 @@ class RootTunBinding {
         mutex.withLock {
             val current = connection ?: return
 
-            binder?.let { service -> runCatching { beforeUnbind?.invoke(service) } }
+            binder?.let { service -> val _ = runCatching { beforeUnbind?.invoke(service) } }
             withContext(Dispatchers.Main) { runCatching { RootService.unbind(current) } }
             clearConnection(current)
         }
@@ -239,7 +239,7 @@ class RootTunBinding {
         // reconnection and repeated failures accumulate dead connections.
         if (staleConnection != null) {
             Handler(Looper.getMainLooper()).post {
-                runCatching { RootService.unbind(staleConnection) }
+                val _ = runCatching { RootService.unbind(staleConnection) }
             }
         }
         RootTunRuntimeRecovery.handleBinderGone(context, reason)
@@ -289,7 +289,7 @@ class RootTunBinding {
         expected: ServiceConnection,
     ) {
         if (!clearConnection(expected)) return
-        Handler(Looper.getMainLooper()).post { runCatching { RootService.unbind(expected) } }
+        Handler(Looper.getMainLooper()).post { val _ = runCatching { RootService.unbind(expected) } }
         RootTunRuntimeRecovery.handleBinderGone(context, reason)
     }
 

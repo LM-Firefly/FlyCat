@@ -310,7 +310,7 @@ class OverrideConfigStore(
     private fun cleanupStaleConfigFiles(id: String, keepExtension: String? = null) {
         cleanupExtensions.forEach { extension ->
             if (keepExtension != null && extension == keepExtension) return@forEach
-            runCatching { configsDir.resolve("$id.$extension").delete() }
+            val _ = runCatching { configsDir.resolve("$id.$extension").delete() }
         }
     }
 

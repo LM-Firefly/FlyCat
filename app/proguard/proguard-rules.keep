@@ -59,6 +59,17 @@
 -keep class kotlin.jvm.internal.Intrinsics { *; }
 
 # ========================================
+# Sora Editor
+# ========================================
+# Event classes double as Class keys of EventManager's receivers map (dispatchEvent looks up
+# event.getClass()). R8 9.6 class merging aliased the never-subscribed LayoutStateChangeEvent with
+# DragSelectStopEvent (one shared $r8$classId), so the getClass() lookup hit the wrong receivers
+# bucket and the merged receiver lambda's classId guard threw a message-less ClassCastException
+# while CodeEditor was being constructed. Pin every event class so event types can never be merged
+# into a single runtime class again.
+-keep,allowobfuscation class io.github.rosemoe.sora.event.**
+
+# ========================================
 # Shizuku UserService
 # ========================================
 # Instantiated by ComponentName(packageName, className); Shizuku API classes use reflection.

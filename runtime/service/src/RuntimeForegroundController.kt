@@ -213,7 +213,7 @@ internal class RuntimeForegroundController(
     }
 
     fun onDestroy() {
-        runCatching { service.unregisterReceiver(runtimeEventsReceiver) }
+        val _ = runCatching { service.unregisterReceiver(runtimeEventsReceiver) }
         reloadJob?.cancel()
         reloadJob = null
         notificationJob?.cancel()
@@ -258,7 +258,7 @@ internal class RuntimeForegroundController(
         notificationJob = null
         scope.launch(Dispatchers.IO) {
             if (isRuntimeInitialized) {
-                runCatching { runtime.stop(reason) }
+                val _ = runCatching { runtime.stop(reason) }
             }
             stopForegroundService()
             service.stopSelf()
@@ -268,7 +268,7 @@ internal class RuntimeForegroundController(
     private fun stopForegroundService() {
         ServiceCompat.stopForeground(service, ServiceCompat.STOP_FOREGROUND_REMOVE)
         // 双保险：STOP_FOREGROUND_REMOVE 可能无法在所有Android版本上可靠取消ONGOING_EVENT通知。请显式取消。
-        runCatching {
+        val _ = runCatching {
             val nm = service.getSystemService(Context.NOTIFICATION_SERVICE)
                 as android.app.NotificationManager
             nm.cancel(notificationConfig.notificationId)

@@ -226,7 +226,7 @@ object PrivilegeManager {
         return OemDenyFirewall.setPackageDenied(connectivity, uid, denied = blocked)
     }
     private suspend fun tryStart(block: suspend () -> PrivilegeServerInfo): Boolean = runCatching {
-        block()
+        val _ = block()
         true
     }.getOrElse { error ->
         Log.w(TAG, "Privileged server launch attempt failed", error)

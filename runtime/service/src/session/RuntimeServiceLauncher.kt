@@ -94,7 +94,7 @@ object RuntimeServiceLauncher : LocalRuntimeServiceContract {
         require(mode == RunMode.VpnService) { "RuntimeServiceLauncher only supports VpnService mode" }
 
         val appContext = context.appContextOrSelf
-        runCatching { appContext.stopService(Intent(appContext, TunService::class.java)) }
+        val _ = runCatching { appContext.stopService(Intent(appContext, TunService::class.java)) }
         StatusProvider.clearTunStarting()
         StatusProvider.markRuntimeIdle(mode)
     }

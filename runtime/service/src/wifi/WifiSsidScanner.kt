@@ -57,7 +57,7 @@ object WifiSsidScanner {
 
                 fun finish(result: WifiSsidScanResult) {
                     if (registered) {
-                        runCatching { appContext.unregisterReceiver(receiver) }
+                        val _ = runCatching { appContext.unregisterReceiver(receiver) }
                         registered = false
                     }
                     if (continuation.isActive) continuation.resume(result)
@@ -81,7 +81,7 @@ object WifiSsidScanner {
                 }.onFailure { finish(WifiSsidScanResult.Unavailable) }
 
                 continuation.invokeOnCancellation {
-                    if (registered) runCatching { appContext.unregisterReceiver(receiver) }
+                    if (registered) { val _ = runCatching { appContext.unregisterReceiver(receiver) } }
                 }
             }
         } ?: runCatching {

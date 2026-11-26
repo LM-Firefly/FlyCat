@@ -87,7 +87,7 @@ class ServiceNetworkObserver(
     }
 
     fun stop() {
-        runCatching { connectivity?.unregisterNetworkCallback(callback) }
+        val _ = runCatching { connectivity?.unregisterNetworkCallback(callback) }
         networkInfos.clear()
         updateDnsAndNotify()
     }

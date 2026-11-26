@@ -105,6 +105,6 @@ class ServicePowerController(private val context: Context) {
     }
 
     private fun unregister() {
-        runCatching { context.unregisterReceiver(receiver) }
+        val _ = runCatching { context.unregisterReceiver(receiver) }
     }
 }

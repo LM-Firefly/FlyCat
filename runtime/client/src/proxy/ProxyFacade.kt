@@ -189,7 +189,7 @@ class ProxyFacade(private val context: Context, private val networkSettingsStora
     override fun applyRemoteControllerState() = remoteSwitch.apply()
 
     override fun setLogObserver(observer: ILogObserver?) {
-        runCatching { ServiceClient.clash().setLogObserver(observer) }
+        val _ = runCatching { ServiceClient.clash().setLogObserver(observer) }
     }
 
     /**

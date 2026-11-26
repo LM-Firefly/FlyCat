@@ -219,7 +219,7 @@ class MainActivity : FragmentActivity() {
         packageManager.getPermissionInfo(MIUI_GET_INSTALLED_APPS_PERMISSION, 0).packageName == "com.lbe.security.miui"
     }.getOrDefault(false)
     private fun applyExcludeFromRecents(exclude: Boolean) {
-        runCatching {
+        val _ = runCatching {
             val am = getSystemService(ActivityManager::class.java) ?: return@runCatching
             val currentTaskId = getTaskId()
             val task = am.appTasks.firstOrNull { appTask: ActivityManager.AppTask ->
