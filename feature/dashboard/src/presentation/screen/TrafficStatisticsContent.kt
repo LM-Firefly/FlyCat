@@ -38,13 +38,13 @@ import com.github.lmfirefly.flycat.core.util.format.formatBytes
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.viewmodel.AppSortMode
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.viewmodel.TrafficStatisticsViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
+import com.github.lmfirefly.flycat.presentation.component.AppSegmentedTabRow
 import com.github.lmfirefly.flycat.presentation.component.GlassMenuItem
 import com.github.lmfirefly.flycat.presentation.component.GlassPopupHost
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionAnchorIcon
 import com.github.lmfirefly.flycat.presentation.component.GlassTopIconButton
-import com.github.lmfirefly.flycat.presentation.component.SegmentedTabRow
 import com.github.lmfirefly.flycat.presentation.component.card.Card
 import com.github.lmfirefly.flycat.presentation.component.chart.TimeSlotBarChart
 import com.github.lmfirefly.flycat.presentation.component.layout.ScreenLazyColumn
@@ -109,10 +109,19 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
                         backdrop = LocalTopBarBackdrop.current,
                     )
                 },
+                bottomContent = {
+                    AppSegmentedTabRow(
+                        tabs = tabLabels,
+                        selectedTabIndex = selectedTabIndex,
+                        onTabSelected = { index -> timeRanges.getOrNull(index)?.let(viewModel::setTimeRange) },
+                        modifier = Modifier.padding(start = spacing.space16, end = spacing.space16, top = spacing.space6),
+                    )
+                },
             )
         },
     ) { innerPadding ->
         val mainLikePadding = rememberStandalonePageMainPadding()
+        // TabRow 已置于 TopBar 的 bottomContent，位于渐进模糊上层；正文随大标题折叠收缩顶部间距。
         // TopBar 大标题折叠时 heightOffset（≤0）只做视觉位移，innerPadding.top 仍是展开高度，故在测量阶段收缩顶部间距；收缩量不能超过折叠增量，否则表头会钻到 mini topbar 下方被裁（下限 = 状态栏 + CollapsedHeight）。
         val density = LocalDensity.current
         val minTopPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopAppBarDefaults.CollapsedHeight).toPx() }
@@ -123,13 +132,6 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
                 layout(constraints.maxWidth, placeable.height + topPx) { placeable.place(0, topPx) }
             },
         ) {
-            SegmentedTabRow(
-                tabs = tabLabels,
-                selectedTabIndex = selectedTabIndex,
-                onTabSelected = { index -> timeRanges.getOrNull(index)?.let(viewModel::setTimeRange) },
-                // 顶部留白：折叠到顶时 TabRow 紧贴迷你顶栏，玻璃/渐隐层会盖住胶囊圆角头部，加 gap 避免裁切。
-                modifier = Modifier.padding(start = spacing.space16, end = spacing.space16, top = spacing.space6),
-            )
             ScreenLazyColumn(
                 scrollBehavior = scrollBehavior,
                 innerPadding = innerPadding,
