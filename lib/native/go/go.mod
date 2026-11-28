@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/dlclark/regexp2 v1.12.0
-	github.com/klauspost/compress v1.19.2
+	github.com/klauspost/compress v1.20.2
 	github.com/metacubex/mihomo v1.19.29
 	golang.org/x/sync v0.24.0
 	gopkg.in/yaml.v3 v3.0.1

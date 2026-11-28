@@ -29,7 +29,7 @@ jobs:
           java-version: "26"
 
       - name: Setup Kotlin
-        uses: fwilhe2/setup-kotlin@6f1e02b51502f837466ed9a6922e78e941bcd480 # main
+        uses: fwilhe2/setup-kotlin@696bb9736e239fed77682eb924a0935128ccb0af # main
 
       - name: Build geo assets
         run: kotlin scripts/native-build.main.kts --geo

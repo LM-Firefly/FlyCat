@@ -312,14 +312,14 @@ class BackupRepository(
     }
 
     private suspend fun stopRuntimeBeforeRestore() {
-        runCatching { runtimeCommand.stopProxy() }
-        runCatching { subStoreBackupSupport.stopService(application) }
+        val _ = runCatching { runtimeCommand.stopProxy() }
+        val _ = runCatching { subStoreBackupSupport.stopService(application) }
     }
 
     private suspend fun notifyRestored() {
         broadcastNotifier.notifyProfileChanged()
         broadcastNotifier.notifyOverrideChanged()
-        runCatching { runtimeCommand.reconcileRuntimeState() }
+        val _ = runCatching { runtimeCommand.reconcileRuntimeState() }
     }
 
     private fun clearBulkStores() {

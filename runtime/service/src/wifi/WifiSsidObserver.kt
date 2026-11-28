@@ -88,7 +88,7 @@ class WifiSsidObserver(
             }
         }
         if (shouldUnregister) {
-            runCatching { connectivity?.unregisterNetworkCallback(callback) }
+            val _ = runCatching { connectivity?.unregisterNetworkCallback(callback) }
         }
     }
 
