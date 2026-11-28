@@ -46,13 +46,13 @@ class RuntimeStartupLogStore(
     fun path(): String = file.absolutePath
 
     fun clear() {
-        synchronized(lock) { runCatching { file.delete() } }
+        synchronized(lock) { val _ = runCatching { file.delete() } }
     }
 
     fun append(line: String) {
         if (line.isBlank()) return
         synchronized(lock) {
-            runCatching {
+            val _ = runCatching {
                 file.parentFile?.mkdirs()
                 file.appendText("${line.trimEnd()}\n", StandardCharsets.UTF_8)
             }

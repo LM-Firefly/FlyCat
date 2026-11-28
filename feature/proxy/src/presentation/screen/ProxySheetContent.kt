@@ -180,7 +180,7 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
                             contentDescription = FlyTxt.Proxy.Action.Test,
                             onClick = {
                                 if (selectedGroup == null) {
-                                    triggerTopDelayTest()
+                                    val _ = triggerTopDelayTest()
                                 } else {
                                     triggerSelectedGroupDelayTest()
                                 }

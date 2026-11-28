@@ -509,7 +509,7 @@ class SessionRuntime(
         }
         stopLogStream()
         stopObservers()
-        runCatching { transport.stop() }
+        val _ = runCatching { transport.stop() }
         teardownTransportAndCore()
         currentSpec = null
         queryCache.clear()
@@ -530,7 +530,7 @@ class SessionRuntime(
     private fun rollback(spec: RuntimeSpec, reason: String) {
         stopLogStream()
         stopObservers()
-        runCatching { transport.stop() }
+        val _ = runCatching { transport.stop() }
         teardownTransportAndCore()
         currentSpec = null
         queryCache.clear()
@@ -631,7 +631,7 @@ class SessionRuntime(
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     if (intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
-                        runCatching { notifyCurrentTimeZone() }
+                        val _ = runCatching { notifyCurrentTimeZone() }
                     }
                 }
             }
@@ -646,10 +646,10 @@ class SessionRuntime(
     }
 
     private fun stopObservers() {
-        runCatching { networkObserver?.stop() }
+        val _ = runCatching { networkObserver?.stop() }
         networkObserver = null
         timeZoneReceiver?.let { receiver ->
-            runCatching { host.context.appContextOrSelf.unregisterReceiver(receiver) }
+            val _ = runCatching { host.context.appContextOrSelf.unregisterReceiver(receiver) }
         }
         timeZoneReceiver = null
     }
@@ -665,7 +665,7 @@ class SessionRuntime(
     }
 
     private fun teardownTransportAndCore() {
-        runCatching { transport.stop() }
+        val _ = runCatching { transport.stop() }
         teardownCore()
     }
 
@@ -681,10 +681,10 @@ class SessionRuntime(
         CompiledTunPackages.clear()
         // 清除过时的流量数据，以便下一次会话的通知从零开始，而不是继承上一次会话的最后数值。
         TrafficPushHub.reset()
-        runCatching { Clash.stopTun() }
-        runCatching { Clash.stopRootTun() }
-        runCatching { Clash.stopHttp() }
-        runCatching { Clash.reset() }
+        val _ = runCatching { Clash.stopTun() }
+        val _ = runCatching { Clash.stopRootTun() }
+        val _ = runCatching { Clash.stopHttp() }
+        val _ = runCatching { Clash.reset() }
     }
 
     private suspend fun refreshRuntimeSnapshot() {

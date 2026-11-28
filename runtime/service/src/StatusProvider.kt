@@ -82,7 +82,7 @@ class StatusProvider : ContentProvider() {
     override fun getType(uri: Uri): String? = throw IllegalArgumentException("Stub!")
 
     override fun onCreate(): Boolean {
-        runCatching {
+        val _ = runCatching {
             val app = context?.applicationContext as? android.app.Application ?: return@runCatching
             Global.init(app)
             // MMKV 必须在使用前初始化，ContentProvider 在 Application.onCreate 之前执行
@@ -239,7 +239,7 @@ class StatusProvider : ContentProvider() {
 
         override fun clearLegacyStateFiles() {
             val filesDir = Global.application.filesDir
-            legacyRuntimeFiles.forEach { name -> runCatching { filesDir.resolve(name).delete() } }
+            legacyRuntimeFiles.forEach { name -> val _ = runCatching { filesDir.resolve(name).delete() } }
         }
         override fun markRuntimeIdle(mode: RuntimeTargetMode) { markRuntimeIdle(mode.toRunMode()) }
 
@@ -254,7 +254,7 @@ class StatusProvider : ContentProvider() {
             persistRuntimeState(mode = activeMode, phase = phase, startedAt = startedAt)
             updateInMemoryRuntimeState(mode = activeMode, phase = phase)
             // 发送广播通知磁贴等跨进程消费者
-            runCatching {
+            val _ = runCatching {
                 val ctx = Global.application
                 ctx.sendBroadcast(Intent(ACTION_RUNTIME_PHASE_CHANGED).setPackage(ctx.packageName))
             }
