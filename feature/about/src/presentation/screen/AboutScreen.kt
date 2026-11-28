@@ -22,8 +22,6 @@
 package com.github.lmfirefly.flycat.feature.about.presentation.screen
 
 import android.os.Build
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -61,6 +59,7 @@ import com.github.lmfirefly.flycat.feature.about.UpdateManifestPackage
 import com.github.lmfirefly.flycat.feature.about.universalCoverageAbis
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.ForegroundBlurIdentity
+import com.github.lmfirefly.flycat.presentation.component.GlassProgressBar
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.GlassTextButton
 import com.github.lmfirefly.flycat.presentation.component.card.Card
@@ -77,6 +76,7 @@ import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.navigation.Route
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
+import com.github.lmfirefly.flycat.presentation.theme.themeCardCornerRadius
 import com.github.lmfirefly.flycat.presentation.util.toast
 import com.github.lmfirefly.flycat.ui.platform.openUrl
 import kotlinx.coroutines.flow.StateFlow
@@ -90,7 +90,7 @@ import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// Kernel version is read directly from BuildConfig (set at build time from mihomo git).
+// 内核版本直接从 BuildConfig 读取（构建时根据 mihomo git 设置）。
 private fun formatKernelVersion(): String {
     val raw = BuildConfigHolder.kernelGitVersion.trimEnd('_')  // "Alpha_944e8e1_" → "Alpha_944e8e1"
     val parts = raw.split("_")
@@ -129,7 +129,6 @@ fun AboutScreen(navigator: Navigator) {
         if (wasDownloading && !downloadProgress.isDownloading) { dialogCandidate = null }
         wasDownloading = downloadProgress.isDownloading
     }
-
     // 与其他页面一致的标准版式：GlassScaffold + 全局壁纸玻璃背景 + 标准 TopBar；应用标识作为普通列表内容随列表滚动，不再做 hero 溶解渐隐。
     GlassScaffold(
         topBar = {
@@ -316,6 +315,7 @@ internal fun UpdateCandidateDialog(candidate: UpdateCandidate?, downloadProgress
                         packageOptions.forEach { packageOption ->
                             val isSelected = selectedPackage == packageOption
                             BasicComponent(
+                                modifier = Modifier.clip(RoundedCornerShape(themeCardCornerRadius())),
                                 title = packageOption.packageDisplayTitle(),
                                 summary = packageOption.packageDisplaySummary(),
                                 endActions = { GlassCheckbox(state = ToggleableState(isSelected), onClick = { selectedPackage = packageOption }) },
@@ -364,11 +364,7 @@ private fun UpdateDownloadContent(progress: UpdateDownloadProgress, onCancelDown
     Column {
         UpdateDialogMessage(progress.message.ifBlank { FlyTxt.Component.Update.Message.Downloading })
         Spacer(modifier = Modifier.height(UiDp.dp12))
-        Box(modifier = Modifier.fillMaxWidth().height(UiDp.dp8).clip(RoundedCornerShape(UiDp.dp100)).background(MiuixTheme.colorScheme.secondaryVariant.copy(alpha = 0.24f))) {
-            if (progressValue > 0f) {
-                Box(modifier = Modifier.fillMaxWidth(progressValue).fillMaxHeight().clip(RoundedCornerShape(UiDp.dp100)).background(MiuixTheme.colorScheme.primary))
-            }
-        }
+        GlassProgressBar(progress = progressValue)
         Spacer(modifier = Modifier.height(UiDp.dp12))
         GlassTextButton(text = FlyTxt.Component.Button.Cancel, onClick = onCancelDownload, modifier = Modifier.fillMaxWidth(), primary = true)
     }
