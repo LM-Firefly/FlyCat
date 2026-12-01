@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.dropUnlessResumed
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopIconButton
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.theme.AnimationSpecs
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme.spacing
@@ -47,8 +48,6 @@ import com.github.lmfirefly.flycat.presentation.theme.LocalTopBarBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
 @Composable
@@ -80,7 +79,7 @@ fun NavigationBackIcon(
     Box(modifier = Modifier.padding(start = extraStartPadding)) {
         GlassTopIconButton(
             action = GlassTopAction(
-                icon = MiuixIcons.Glass.Back,
+                icon = MiuixSymbol.Back,
                 contentDescription = contentDescription,
                 onClick = dropUnlessResumed { onNavigateBack() },
             ),

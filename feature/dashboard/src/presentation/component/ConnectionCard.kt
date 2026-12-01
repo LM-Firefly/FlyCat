@@ -54,13 +54,12 @@ import com.github.lmfirefly.flycat.presentation.component.GlassTopIconButton
 import com.github.lmfirefly.flycat.presentation.component.card.Card
 import com.github.lmfirefly.flycat.presentation.component.misc.GroupIcon
 import com.github.lmfirefly.flycat.presentation.component.misc.normalizeGroupIconUri
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.glassSurfaceBackdrop
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.pressable
@@ -82,62 +81,19 @@ fun ConnectionCard(item: ConnectionCardItem, groupIcons: Map<String, String>, sh
             ConnectionLeadingIcon(metadata = item.connectionInfo.metadata, network = network, modifier = Modifier.padding(top = spacing.space2))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.space4)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space8)) {
-                    Text(
-                        text = item.displayHost,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).basicMarquee(),
-                    )
-                    Text(
-                        text = item.relativeTime,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                    )
+                    Text(text = item.displayHost, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).basicMarquee())
+                    Text(text = item.relativeTime, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.End, maxLines = 1)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space4)) {
-                    Text(
-                        text = item.protocolAndNetwork,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = getProtocolColor(network),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (item.processName.isNotBlank()) {
-                        Text(
-                            text = item.processName,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).basicMarquee(),
-                        )
-                    }
+                    Text(text = item.protocolAndNetwork, style = MiuixTheme.textStyles.footnote1, color = getProtocolColor(network), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (item.processName.isNotBlank()) { Text(text = item.processName, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).basicMarquee()) }
                 }
                 if (chainNodes.isNotEmpty()) {
                     Row(modifier = Modifier.fillMaxWidth().basicMarquee().clearAndSetSemantics { contentDescription = chainText }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space4)) {
                         chainNodes.forEachIndexed { index, name ->
                             ConnectionChainIcon(name = name, groupIcons = groupIcons, width = 12.dp)
-                            Text(
-                                text = name,
-                                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                            if (index != chainNodes.lastIndex) {
-                                Text(
-                                    text = "->",
-                                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    softWrap = false,
-                                )
-                            }
+                            Text(text = name, style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, softWrap = false)
+                            if (index != chainNodes.lastIndex) { Text(text = "->", style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, softWrap = false) }
                         }
                     }
                 }
@@ -146,28 +102,13 @@ fun ConnectionCard(item: ConnectionCardItem, groupIcons: Map<String, String>, sh
         Spacer(modifier = Modifier.height(spacing.space12))
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space12)) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(spacing.space6)) {
-                TrafficMetricRow(
-                    label = "↓",
-                    speedText = item.downloadSpeedText,
-                    totalText = item.downloadText,
-                    accentColor = Color(0xFF4CAF50),
-                )
-                TrafficMetricRow(
-                    label = "↑",
-                    speedText = item.uploadSpeedText,
-                    totalText = item.uploadText,
-                    accentColor = Color(0xFF2196F3),
-                )
+                TrafficMetricRow(label = "↓", speedText = item.downloadSpeedText, totalText = item.downloadText, accentColor = Color(0xFF4CAF50))
+                TrafficMetricRow(label = "↑", speedText = item.uploadSpeedText, totalText = item.uploadText, accentColor = Color(0xFF2196F3))
             }
             if (showCloseAction) {
                 Box(modifier = Modifier.heightIn(min = sizes.connectionLeadingIconSize), contentAlignment = Alignment.Center) {
                     GlassTopIconButton(
-                        action = GlassTopAction(
-                            icon = MiuixIcons.Glass.Delete,
-                            contentDescription = FlyTxt.Connection.Detail.Action.Interrupt,
-                            tint = MiuixTheme.colorScheme.error,
-                            onClick = onClose,
-                        ),
+                        action = GlassTopAction(icon = MiuixSymbol.Delete, contentDescription = FlyTxt.Connection.Detail.Action.Interrupt, tint = MiuixTheme.colorScheme.error, onClick = onClose),
                         backdrop = LocalGlassBackdrop.current ?: glassSurfaceBackdrop(),
                     )
                 }
@@ -186,33 +127,12 @@ internal fun ConnectionChainIcon(name: String, groupIcons: Map<String, String>, 
 private fun TrafficMetricRow(label: String, speedText: String, totalText: String, accentColor: Color) {
     val spacing = AppTheme.spacing
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space6)) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
-            color = accentColor,
-            maxLines = 1,
-        )
+        Text(text = label, style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp), color = accentColor, maxLines = 1)
         if (speedText.isNotBlank()) {
-            Text(
-                text = speedText,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
+            Text(text = speedText, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurface, maxLines = 1)
             Spacer(modifier = Modifier.width(spacing.space6))
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
-                color = accentColor,
-                maxLines = 1,
-            )
+            Text(text = label, style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp), color = accentColor, maxLines = 1)
         }
-        Text(
-            text = totalText,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Text(text = totalText, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

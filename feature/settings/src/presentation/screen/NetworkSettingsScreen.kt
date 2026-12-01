@@ -96,6 +96,7 @@ import com.github.lmfirefly.flycat.presentation.icon.FlyCat
 import com.github.lmfirefly.flycat.presentation.icon.flycat.CPU
 import com.github.lmfirefly.flycat.presentation.icon.flycat.PlaneTakeoff
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Tun
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.navigation.Route
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
@@ -108,8 +109,6 @@ import top.yukonga.miuix.kmp.basic.RadioButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 
 @Composable
@@ -786,7 +785,7 @@ private fun CustomKernelSheet(
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Glass.Info,
+                                    imageVector = MiuixSymbol.Info,
                                     contentDescription = null,
                                     tint = colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.size(20.dp),

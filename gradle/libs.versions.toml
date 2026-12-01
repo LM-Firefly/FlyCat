@@ -40,7 +40,7 @@ ktor = "3.6.2"
 libsu = "6.0.0"
 lifecycle = "2.11.1"
 lyricist = "1.9.0"
-miuix = "0.9.5-rc02"
+miuix = "0.9.5-rc04"
 mlkitBarcodeScanning = "17.3.0"
 # @keep 按 ABI 选择的 32 位 MMKV，仅被 build 脚本 resolutionStrategy 程序化引用
 mmkv32 = "1.3.14"
@@ -123,7 +123,7 @@ lyricist = { module = "cafe.adriel.lyricist:lyricist", version.ref = "lyricist" 
 lyricist-processor = { module = "cafe.adriel.lyricist:lyricist-processor", version.ref = "lyricist" }
 miuix-blur-android = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
 miuix-glass = { module = "top.yukonga.miuix.kmp:miuix-glass", version.ref = "miuix" }
-miuix-glass-icons = { module = "top.yukonga.miuix.kmp:miuix-glass-icons", version.ref = "miuix" }
+miuix-icons-symbol = { module = "top.yukonga.miuix.kmp:miuix-icons-symbol", version.ref = "miuix" }
 miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material", version.ref = "miuix" }
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference", version.ref = "miuix" }
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }

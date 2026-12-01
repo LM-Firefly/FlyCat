@@ -48,8 +48,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import com.github.lmfirefly.flycat.presentation.component.GlassTextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -144,7 +143,7 @@ private fun ProfileLinkList(
                     }
                     IconButton(onClick = { onDelete(link.id) }) {
                         Icon(
-                            imageVector = MiuixIcons.Glass.Delete,
+                            imageVector = MiuixSymbol.Delete,
                             contentDescription = FlyTxt.Component.Action.Delete,
                             tint = MiuixTheme.colorScheme.error,
                         )

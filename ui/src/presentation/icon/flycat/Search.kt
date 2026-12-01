@@ -31,7 +31,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
 
-/** 与 Eye/Speed 同规格的 24dp 描边放大镜（26dp viewport / 2.5 stroke / round cap），避免 miuix 填充图标线宽不一致。 */
+/** 与 Eye/Speed 同规格的 24dp 描边放大镜（26dp viewport / 2.0 stroke / round cap），避免 miuix 填充图标线宽不一致。 */
 val FlyCat.Search: ImageVector
     get() {
         if (searchVector != null) {
@@ -47,7 +47,7 @@ val FlyCat.Search: ImageVector
             group(translationX = 1f, translationY = 1f) {
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.5f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 ) {
@@ -73,7 +73,7 @@ val FlyCat.Search: ImageVector
                 }
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.5f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 ) {
