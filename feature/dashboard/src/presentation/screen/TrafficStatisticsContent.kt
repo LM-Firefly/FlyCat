@@ -39,8 +39,7 @@ import com.github.lmfirefly.flycat.feature.dashboard.presentation.viewmodel.AppS
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.viewmodel.TrafficStatisticsViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.AppSegmentedTabRow
-import com.github.lmfirefly.flycat.presentation.component.GlassMenuItem
-import com.github.lmfirefly.flycat.presentation.component.GlassPopupHost
+import com.github.lmfirefly.flycat.presentation.component.GlassEntriesMenu
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionAnchorIcon
@@ -53,13 +52,16 @@ import com.github.lmfirefly.flycat.presentation.component.misc.Title
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
 import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.component.rememberAppIconBitmap
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.LocalTopBarBackdrop
 import com.github.lmfirefly.flycat.presentation.util.toast
 import org.koin.androidx.compose.koinViewModel
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -67,9 +69,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.Sort
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowListPopup
 
@@ -82,13 +81,11 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
     val context = LocalContext.current
     val spacing = AppTheme.spacing
     val componentSizes = AppTheme.sizes
-
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val timeRanges = StatisticsTimeRange.entries
     val selectedTabIndex = timeRanges.indexOf(uiState.selectedTimeRange).coerceAtLeast(0)
     val tabLabels = remember { timeRanges.map { it.toLabel() } }
     val activeSummary = uiState.summary
-
     GlassScaffold(
         topBar = {
             TopBar(
@@ -99,7 +96,7 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
                 actions = {
                     GlassTopIconButton(
                         action = GlassTopAction(
-                            icon = MiuixIcons.Glass.Delete,
+                            icon = MiuixSymbol.Delete,
                             contentDescription = FlyTxt.TrafficStatistics.Action.Clear,
                             onClick = {
                                 viewModel.clearAllStatistics()
@@ -140,10 +137,7 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
             ) {
                 item {
                     Card(modifier = Modifier.fillMaxWidth().padding(start = spacing.space16, end = spacing.space16, top = spacing.space12), applyHorizontalPadding = false) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = spacing.space18, vertical = spacing.space18),
-                            verticalArrangement = Arrangement.spacedBy(spacing.space16),
-                        ) {
+                        Column(modifier = Modifier.padding(horizontal = spacing.space18, vertical = spacing.space18), verticalArrangement = Arrangement.spacedBy(spacing.space16)) {
                             val semanticColors = AppTheme.colors
                             TimeSlotBarChart(
                                 items = uiState.barChartItems,
@@ -158,10 +152,7 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
                 item {
                     Title(FlyTxt.TrafficStatistics.Section.Traffic)
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space16), verticalArrangement = Arrangement.spacedBy(spacing.space10)) {
-                        TrafficMetricCard(
-                            downloadValue = formatBytes(activeSummary.totalDownload),
-                            uploadValue = formatBytes(activeSummary.totalUpload),
-                        )
+                        TrafficMetricCard(downloadValue = formatBytes(activeSummary.totalDownload), uploadValue = formatBytes(activeSummary.totalUpload))
                     }
                 }
                 item {
@@ -183,29 +174,27 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
                             Box {
                                 GlassTopIconButton(
                                     action = GlassTopAction(
-                                        icon = MiuixIcons.Glass.Sort,
+                                        icon = MiuixSymbol.Sort1,
                                         contentDescription = FlyTxt.Proxy.Action.Sort,
                                         onClick = { sortExpanded = true },
                                         anchor = sortMenuAnchor,
                                         popup = {
-                                            GlassPopupHost(
+                                            GlassEntriesMenu(
                                                 show = sortExpanded,
                                                 onDismissRequest = { sortExpanded = false },
                                                 anchor = sortMenuAnchor,
-                                                anchorContent = { GlassTopActionAnchorIcon(MiuixIcons.Glass.Sort) },
-                                            ) {
-                                                sortOptions.forEachIndexed { index, (mode, label) ->
-                                                    val arrow = if (currentMode == mode) { if (currentAscending) " ↑" else " ↓" } else ""
-                                                    GlassMenuItem(
-                                                        text = label + arrow,
-                                                        selected = currentMode == mode,
-                                                        onClick = {
-                                                            viewModel.setAppSortMode(mode)
-                                                            sortExpanded = false
-                                                        },
+                                                anchorContent = { GlassTopActionAnchorIcon(MiuixSymbol.Sort1) },
+                                                entries = remember(currentMode, currentAscending) {
+                                                    listOf(
+                                                        DropdownEntry(
+                                                            items = sortOptions.map { (mode, label) ->
+                                                                val arrow = if (currentMode == mode) { if (currentAscending) " ↑" else " ↓" } else ""
+                                                                DropdownItem(text = label + arrow, selected = currentMode == mode, onClick = { viewModel.setAppSortMode(mode) })
+                                                            },
+                                                        ),
                                                     )
-                                                }
-                                            }
+                                                },
+                                            )
                                         },
                                     ),
                                     backdrop = LocalGlassBackdrop.current,
@@ -218,19 +207,13 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
                     item {
                         Card(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space16), applyHorizontalPadding = false) {
                             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space14, vertical = spacing.space18), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = FlyTxt.TrafficStatistics.Section.EmptyApps,
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
+                                Text(text = FlyTxt.TrafficStatistics.Section.EmptyApps, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                             }
                         }
                     }
                 } else {
                     items(items = uiState.topApps, key = AppTrafficUsage::appKey) { usage ->
-                        Box(modifier = Modifier.padding(horizontal = spacing.space16, vertical = componentSizes.listItemVerticalMinimal)) {
-                            AppTrafficRow(usage = usage, total = activeSummary.total)
-                        }
+                        Box(modifier = Modifier.padding(horizontal = spacing.space16, vertical = componentSizes.listItemVerticalMinimal)) { AppTrafficRow(usage = usage, total = activeSummary.total) }
                     }
                 }
             }
@@ -239,164 +222,71 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
 }
 
 @Composable
-private fun TrafficMetricCard(
-    downloadValue: String,
-    uploadValue: String,
-) {
+private fun TrafficMetricCard(downloadValue: String, uploadValue: String) {
     val spacing = AppTheme.spacing
     val semanticColors = AppTheme.colors
-
     Card(modifier = Modifier.fillMaxWidth(), applyHorizontalPadding = false) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space14, vertical = spacing.space12),
-            verticalArrangement = Arrangement.spacedBy(spacing.space18),
-        ) {
-            TrafficMetricLine(
-                label = FlyTxt.TrafficStatistics.Metric.Download,
-                value = downloadValue,
-                valueColor = semanticColors.traffic.download,
-            )
-            TrafficMetricLine(
-                label = FlyTxt.TrafficStatistics.Metric.Upload,
-                value = uploadValue,
-                valueColor = semanticColors.traffic.upload,
-            )
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space14, vertical = spacing.space12), verticalArrangement = Arrangement.spacedBy(spacing.space18)) {
+            TrafficMetricLine(label = FlyTxt.TrafficStatistics.Metric.Download, value = downloadValue, valueColor = semanticColors.traffic.download)
+            TrafficMetricLine(label = FlyTxt.TrafficStatistics.Metric.Upload, value = uploadValue, valueColor = semanticColors.traffic.upload)
         }
     }
 }
 
 @Composable
-private fun TrafficMetricLine(
-    label: String,
-    value: String,
-    valueColor: Color,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.body1,
-            color = MiuixTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium,
-        )
-        Text(
-            text = value,
-            style = MiuixTheme.textStyles.body1,
-            color = valueColor,
-            fontWeight = FontWeight.SemiBold,
-        )
+private fun TrafficMetricLine(label: String, value: String, valueColor: Color) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(text = label, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+        Text(text = value, style = MiuixTheme.textStyles.body1, color = valueColor, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun AppTrafficRow(
-    usage: AppTrafficUsage,
-    total: Long,
-) {
+private fun AppTrafficRow(usage: AppTrafficUsage, total: Long) {
     val spacing = AppTheme.spacing
     val componentSizes = AppTheme.sizes
-
     val share = if (total > 0L) usage.totalBytes.toDouble() / total.toDouble() else 0.0
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        applyHorizontalPadding = false,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space14, vertical = spacing.space12),
-            horizontalArrangement = Arrangement.spacedBy(spacing.space12),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppIconBadge(
-                appKey = usage.appKey,
-                packageName = usage.packageName,
-                appName = usage.appName,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(componentSizes.textLineCompactSpacing),
-            ) {
-                Text(
-                    text = usage.appName,
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium,
-                )
+    Card(modifier = Modifier.fillMaxWidth(), applyHorizontalPadding = false) {
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space14, vertical = spacing.space12), horizontalArrangement = Arrangement.spacedBy(spacing.space12), verticalAlignment = Alignment.CenterVertically) {
+            AppIconBadge(appKey = usage.appKey, packageName = usage.packageName, appName = usage.appName)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(componentSizes.textLineCompactSpacing)) {
+                Text(text = usage.appName, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
                 Text(
                     text = FlyTxt.TrafficStatistics.Metric.UsageLine.format(formatBytes(usage.totalDownload), formatBytes(usage.totalUpload)),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(componentSizes.textLineCompactSpacing),
-            ) {
-                Text(
-                    text = formatBytes(usage.totalBytes),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "%.1f%%".format(share * 100),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(componentSizes.textLineCompactSpacing)) {
+                Text(text = formatBytes(usage.totalBytes), style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                Text(text = "%.1f%%".format(share * 100), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
             }
         }
     }
 }
 
 @Composable
-private fun AppIconBadge(
-    appKey: String,
-    packageName: String?,
-    appName: String,
-) {
+private fun AppIconBadge(appKey: String, packageName: String?, appName: String) {
     val componentSizes = AppTheme.sizes
     val semanticColors = AppTheme.colors
     val opacity = AppTheme.opacity
     val radii = AppTheme.radii
-
     if (appKey == TrafficStatisticsBuckets.UNATTRIBUTED_APP_KEY) {
         Box(
             modifier = Modifier.size(componentSizes.iconBadgeMedium).clip(RoundedCornerShape(radii.radius12)).background(semanticColors.traffic.unattributed.copy(alpha = opacity.softOverlay)),
             contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "?",
-                style = MiuixTheme.textStyles.body1,
-                color = semanticColors.traffic.unattributed,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        ) { Text(text = "?", style = MiuixTheme.textStyles.body1, color = semanticColors.traffic.unattributed, fontWeight = FontWeight.Bold) }
         return
     }
-
     val bitmap = rememberAppIconBitmap(packageName = packageName, bitmapSize = APP_ICON_BADGE_BITMAP_SIZE)
     if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = appName,
-            modifier = Modifier.size(componentSizes.iconBadgeMedium).clip(RoundedCornerShape(radii.radius12)),
-        )
+        Image(bitmap = bitmap, contentDescription = appName, modifier = Modifier.size(componentSizes.iconBadgeMedium).clip(RoundedCornerShape(radii.radius12)))
         return
     }
-
     Box(
         modifier = Modifier.size(componentSizes.iconBadgeMedium).clip(RoundedCornerShape(radii.radius12)).background(MiuixTheme.colorScheme.primary.copy(alpha = opacity.subtleStrong)),
         contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = appName.take(1).ifBlank { "?" },
-            style = MiuixTheme.textStyles.body1,
-            color = MiuixTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-        )
-    }
+    ) { Text(text = appName.take(1).ifBlank { "?" }, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
 }
 
 private fun StatisticsTimeRange.toLabel(): String = when (this) {

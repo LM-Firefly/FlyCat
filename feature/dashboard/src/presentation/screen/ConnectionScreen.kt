@@ -65,8 +65,7 @@ import com.github.lmfirefly.flycat.feature.dashboard.presentation.viewmodel.Conn
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.viewmodel.ConnectionViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.AppSegmentedTabRow
-import com.github.lmfirefly.flycat.presentation.component.GlassMenuItem
-import com.github.lmfirefly.flycat.presentation.component.GlassPopupHost
+import com.github.lmfirefly.flycat.presentation.component.GlassEntriesMenu
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionAnchorIcon
@@ -82,7 +81,9 @@ import com.github.lmfirefly.flycat.presentation.theme.LocalTopBarBackdrop
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
@@ -98,24 +99,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import com.github.lmfirefly.flycat.presentation.component.card.glassCardSurface
 import com.github.lmfirefly.flycat.presentation.component.input.GlassTextField
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.icon.glass.Sort
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val SortModes = listOf(
-    ConnectionSort.Time,
-    ConnectionSort.Upload,
-    ConnectionSort.Download,
-    ConnectionSort.UploadSpeed,
-    ConnectionSort.DownloadSpeed,
-    ConnectionSort.Host,
-)
+private val SortModes = listOf(ConnectionSort.Time, ConnectionSort.Upload, ConnectionSort.Download, ConnectionSort.UploadSpeed, ConnectionSort.DownloadSpeed, ConnectionSort.Host)
 
 private fun ConnectionSort.getDisplayName(): String = when (this) {
     ConnectionSort.Time -> FlyTxt.Connection.Sort.Time
@@ -132,9 +123,7 @@ fun ConnectionScreen(navigator: Navigator) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val filteredConnections by viewModel.filteredConnections.collectAsStateWithLifecycle()
     val proxyGroups by koinInject<ProxyGroupRepository>().proxyGroups.collectAsStateWithLifecycle()
-    val groupIcons = remember(proxyGroups) {
-        proxyGroups.mapNotNull { group -> group.icon?.trim()?.takeIf { it.isNotEmpty() }?.let { group.name to it } }.toMap()
-    }
+    val groupIcons = remember(proxyGroups) { proxyGroups.mapNotNull { group -> group.icon?.trim()?.takeIf { it.isNotEmpty() }?.let { group.name to it } }.toMap() }
     val scope = rememberCoroutineScope()
     val spacing = AppTheme.spacing
     val scrollBehavior = MiuixScrollBehavior()
@@ -161,20 +150,12 @@ fun ConnectionScreen(navigator: Navigator) {
         val tab = if (selectedTabIndex == 0) ConnectionTab.ACTIVE else ConnectionTab.CLOSED
         viewModel.setTab(tab)
     }
-    LaunchedEffect(searchState, viewModel) {
-        snapshotFlow { searchState.text.toString() }.collect(viewModel::setSearchQuery)
-    }
+    LaunchedEffect(searchState, viewModel) { snapshotFlow { searchState.text.toString() }.collect(viewModel::setSearchQuery) }
     LaunchedEffect(state.searchQuery, searchState) {
         val query = state.searchQuery
-        if (searchState.text.toString() != query) {
-            searchState.setTextAndPlaceCursorAtEnd(query)
-        }
+        if (searchState.text.toString() != query) { searchState.setTextAndPlaceCursorAtEnd(query) }
     }
-    LaunchedEffect(showDetailSheet, selectedConnection) {
-        if (showDetailSheet && selectedConnection == null) {
-            showDetailSheet = false
-        }
-    }
+    LaunchedEffect(showDetailSheet, selectedConnection) { if (showDetailSheet && selectedConnection == null) { showDetailSheet = false } }
     LaunchedEffect(state.snapshot, state.selectedTab, showDetailSheet, selectedConnection?.id) {
         if (!showDetailSheet || state.selectedTab != ConnectionTab.ACTIVE) return@LaunchedEffect
         val selectedId = selectedConnection?.id ?: return@LaunchedEffect
@@ -187,9 +168,7 @@ fun ConnectionScreen(navigator: Navigator) {
     DisposableEffect(Unit) {
         viewModel.resetHistory()
         viewModel.startPolling()
-        onDispose {
-            viewModel.stopPolling()
-        }
+        onDispose { viewModel.stopPolling() }
     }
     // 应用进入后台时停止轮询，回到前台时恢复轮询（除非详情面板已打开）
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -201,24 +180,14 @@ fun ConnectionScreen(navigator: Navigator) {
                     wasPollingBeforePause = !showDetailSheet
                     viewModel.pausePolling()
                 }
-                Lifecycle.Event.ON_RESUME -> {
-                    if (wasPollingBeforePause) {
-                        viewModel.resumePolling()
-                    }
-                }
+                Lifecycle.Event.ON_RESUME -> { if (wasPollingBeforePause) { viewModel.resumePolling() } }
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(showDetailSheet) {
-        if (showDetailSheet) {
-            viewModel.pausePolling()
-        } else {
-            viewModel.resumePolling()
-        }
-    }
+    LaunchedEffect(showDetailSheet) { if (showDetailSheet) { viewModel.pausePolling() } else { viewModel.resumePolling() } }
     GlassScaffold(
         topBar = {
             TopBar(
@@ -231,38 +200,36 @@ fun ConnectionScreen(navigator: Navigator) {
                     GlassTopActionPill(
                         actions = listOf(
                             GlassTopAction(
-                                icon = MiuixIcons.Glass.Sort,
+                                icon = MiuixSymbol.Sort1,
                                 contentDescription = FlyTxt.Connection.SortBy.trimEnd(':', '：'),
                                 onClick = { showSortPopup = true },
                                 anchor = sortMenuAnchor,
                                 popup = {
-                                    GlassPopupHost(
+                                    GlassEntriesMenu(
                                         show = showSortPopup,
                                         onDismissRequest = { showSortPopup = false },
                                         anchor = sortMenuAnchor,
-                                        anchorContent = { GlassTopActionAnchorIcon(MiuixIcons.Glass.Sort) },
-                                    ) {
-                                        SortModes.forEach { mode ->
-                                            val arrow = if (mode == state.sortBy) { if (state.sortAscending) " ↑" else " ↓" } else { "" }
-                                            GlassMenuItem(
-                                                text = mode.getDisplayName() + arrow,
-                                                selected = mode == state.sortBy,
-                                                onClick = {
-                                                    viewModel.setSortBy(mode)
-                                                    showSortPopup = false
-                                                },
+                                        anchorContent = { GlassTopActionAnchorIcon(MiuixSymbol.Sort1) },
+                                        entries = remember(state.sortBy, state.sortAscending) {
+                                            listOf(
+                                                DropdownEntry(
+                                                    items = SortModes.map { mode ->
+                                                        val arrow = if (mode == state.sortBy) { if (state.sortAscending) " ↑" else " ↓" } else { "" }
+                                                        DropdownItem(text = mode.getDisplayName() + arrow, selected = mode == state.sortBy, onClick = { viewModel.setSortBy(mode) })
+                                                    },
+                                                ),
                                             )
-                                        }
-                                    }
+                                        },
+                                    )
                                 },
                             ),
                             GlassTopAction(
-                                icon = MiuixIcons.Glass.Search,
+                                icon = MiuixSymbol.Search,
                                 contentDescription = FlyTxt.Connection.Search,
                                 onClick = { showSearchBar = !showSearchBar },
                             ),
                             GlassTopAction(
-                                icon = MiuixIcons.Glass.Delete,
+                                icon = MiuixSymbol.Delete,
                                 contentDescription = FlyTxt.Connection.CloseAll,
                                 onClick = {
                                     scope.launch {
@@ -336,23 +303,12 @@ fun ConnectionScreen(navigator: Navigator) {
             ) {
                 if (filteredConnections.isEmpty()) {
                     item {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(spacing.space32),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = emptyStateText,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
+                        Box(modifier = Modifier.fillMaxWidth().padding(spacing.space32), contentAlignment = Alignment.Center) {
+                            Text(text = emptyStateText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                     }
                 } else {
-                    items(
-                        items = filteredConnections,
-                        key = { it.connectionInfo.id },
-                        contentType = { "connection" },
-                    ) { connection ->
+                    items(items = filteredConnections, key = { it.connectionInfo.id }, contentType = { "connection" }) { connection ->
                         ConnectionCard(
                             item = connection,
                             groupIcons = groupIcons,
