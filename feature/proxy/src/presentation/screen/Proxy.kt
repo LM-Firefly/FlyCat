@@ -108,6 +108,7 @@ import com.github.lmfirefly.flycat.presentation.component.navigation.LocalPagerS
 import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.component.navigation.isSplitShell
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.icon.flycat.ListChevronsUpDown
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Eye
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Search
@@ -132,8 +133,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.pressable
@@ -617,7 +616,7 @@ internal fun ProxyTopBar(
     val navigationButton: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(UiDp.dp12)) {
             if (showBack) {
-                GlassTopIconButton(action = GlassTopAction(icon = MiuixIcons.Glass.Back, contentDescription = FlyTxt.Component.Navigation.Back, onClick = onBack), backdrop = topBarBackdrop)
+                GlassTopIconButton(action = GlassTopAction(icon = MiuixSymbol.Back, contentDescription = FlyTxt.Component.Navigation.Back, onClick = onBack), backdrop = topBarBackdrop)
             } else if (onNavigateToProviders != null) {
                 GlassTopIconButton(action = GlassTopAction(icon = FlyCat.Folders, contentDescription = FlyTxt.Providers.Title, onClick = onNavigateToProviders), backdrop = topBarBackdrop)
             }

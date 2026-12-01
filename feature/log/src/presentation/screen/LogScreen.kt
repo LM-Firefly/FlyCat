@@ -61,8 +61,7 @@ import com.github.lmfirefly.flycat.core.model.LogFileInfo
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.feature.log.presentation.viewmodel.LogViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
-import com.github.lmfirefly.flycat.presentation.component.GlassMenuItem
-import com.github.lmfirefly.flycat.presentation.component.GlassPopupHost
+import com.github.lmfirefly.flycat.presentation.component.GlassEntriesMenu
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionAnchorIcon
@@ -74,6 +73,7 @@ import com.github.lmfirefly.flycat.presentation.component.misc.Title
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
 import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Play
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Square
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
@@ -87,7 +87,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -96,10 +98,6 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Delete
-import top.yukonga.miuix.kmp.icon.glass.Download
-import top.yukonga.miuix.kmp.icon.glass.Filter
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -182,28 +180,30 @@ fun AppLogScreen(navigator: Navigator) {
                     val levelMenuAnchor = rememberGlassPopupAnchor()
                     GlassTopIconButton(
                         action = GlassTopAction(
-                            icon = MiuixIcons.Glass.Filter,
+                            icon = MiuixSymbol.Filter,
                             contentDescription = FlyTxt.Log.App.LevelTitle,
                             onClick = { showLevelPopup = true },
                             anchor = levelMenuAnchor,
                             popup = {
-                                GlassPopupHost(
+                                GlassEntriesMenu(
                                     show = showLevelPopup,
                                     onDismissRequest = { showLevelPopup = false },
                                     anchor = levelMenuAnchor,
-                                    anchorContent = { GlassTopActionAnchorIcon(MiuixIcons.Glass.Filter) },
-                                ) {
-                                    AppLogLevelOptions.forEachIndexed { index, label ->
-                                        GlassMenuItem(
-                                            text = label,
-                                            selected = logLevel == AppLogLevelValues[index],
-                                            onClick = {
-                                                viewModel.onLogLevelChange(AppLogLevelValues[index])
-                                                showLevelPopup = false
-                                            },
+                                    anchorContent = { GlassTopActionAnchorIcon(MiuixSymbol.Filter) },
+                                    entries = remember(logLevel) {
+                                        listOf(
+                                            DropdownEntry(
+                                                items = AppLogLevelOptions.mapIndexed { index, label ->
+                                                    DropdownItem(
+                                                        text = label,
+                                                        selected = logLevel == AppLogLevelValues[index],
+                                                        onClick = { viewModel.onLogLevelChange(AppLogLevelValues[index]) },
+                                                    )
+                                                },
+                                            ),
                                         )
-                                    }
-                                }
+                                    },
+                                )
                             },
                         ),
                         backdrop = LocalTopBarBackdrop.current,
@@ -219,7 +219,7 @@ fun AppLogScreen(navigator: Navigator) {
             ) {
                 GlassTopIconButton(
                     action = GlassTopAction(
-                        icon = MiuixIcons.Glass.Download,
+                        icon = MiuixSymbol.Download,
                         contentDescription = FlyTxt.Log.Action.SaveRecentLogs,
                         tint = MiuixTheme.colorScheme.primary,
                         onClick = {
@@ -246,7 +246,7 @@ fun AppLogScreen(navigator: Navigator) {
                 )
                 GlassTopIconButton(
                     action = GlassTopAction(
-                        icon = MiuixIcons.Glass.Delete,
+                        icon = MiuixSymbol.Delete,
                         contentDescription = FlyTxt.Log.Action.ClearLogs,
                         tint = MiuixTheme.colorScheme.primary,
                         onClick = { viewModel.deleteAllLogs() },
@@ -374,7 +374,7 @@ fun LogDetailScreen(
                 }
                 GlassTopIconButton(
                     action = GlassTopAction(
-                        icon = MiuixIcons.Glass.Download,
+                        icon = MiuixSymbol.Download,
                         contentDescription = FlyTxt.Log.Action.Save,
                         tint = MiuixTheme.colorScheme.primary,
                         onClick = {
@@ -387,7 +387,7 @@ fun LogDetailScreen(
                 )
                 GlassTopIconButton(
                     action = GlassTopAction(
-                        icon = MiuixIcons.Glass.Delete,
+                        icon = MiuixSymbol.Delete,
                         contentDescription = FlyTxt.Log.Action.Delete,
                         tint = MiuixTheme.colorScheme.primary,
                         onClick = {

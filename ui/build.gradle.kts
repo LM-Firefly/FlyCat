@@ -57,6 +57,6 @@ dependencies {
     api(libs.miuix.blur.android)
     api(libs.miuix.material)
     api(libs.miuix.glass)
-    api(libs.miuix.glass.icons)
+    api(libs.miuix.icons.symbol)
     implementation(libs.androidx.navigationevent.compose)
 }
