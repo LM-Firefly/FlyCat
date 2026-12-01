@@ -87,7 +87,7 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
     var urlInput by remember { mutableStateOf("") }
     val wallpaperPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         uri -> uri ?: return@rememberLauncherForActivityResult
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val _ = runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         navigator.push(Route.MoeWallpaperCrop(wallpaperUri = uri.toString(), initialZoom = wallpaperZoom, initialBiasX = wallpaperBiasX, initialBiasY = wallpaperBiasY))
     }
     val update: (BlurThemeSettings) -> Unit = remember(viewModel) { { next -> viewModel.blurTheme.set(serializeBlurTheme(next)) } }

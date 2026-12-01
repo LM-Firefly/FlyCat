@@ -50,7 +50,7 @@ internal object MetaWebDavBackup {
     suspend fun test(config: MetaWebDavConfig): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val client = WebDavClient(config)
-            runCatching { client.ensureRootDirectory() }
+            val _ = runCatching { client.ensureRootDirectory() }
             client.listBackups()
             Unit
         }
@@ -97,7 +97,7 @@ internal object MetaWebDavBackup {
         )
         private val socketTimeout = 120_000
         fun ensureRootDirectory() {
-            runCatching {
+            val _ = runCatching {
                 val resp = rawRequest("MKCOL", rootUrl)
                 if (resp.statusCode !in setOf(200, 201, 204, 207, 301, 302, 405, 409)) {
                     // MKCOL failed but directory may already exist; continue gracefully
@@ -191,7 +191,7 @@ internal object MetaWebDavBackup {
                 val bodyBytes = readUntilClose(inputStream)
                 return HttpResponse(statusCode, bodyBytes)
             } finally {
-                runCatching { socket.close() }
+                val _ = runCatching { socket.close() }
             }
         }
         private fun writeHeader(out: OutputStream, name: String, value: String) {

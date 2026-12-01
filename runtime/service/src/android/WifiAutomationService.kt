@@ -106,7 +106,7 @@ class WifiAutomationService : Service(), KoinComponent {
         applyJob?.cancel()
         observer?.stop()
         observer = null
-        runCatching { unregisterReceiver(runtimeEventsReceiver) }
+        val _ = runCatching { unregisterReceiver(runtimeEventsReceiver) }
         serviceScope.cancel()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         super.onDestroy()

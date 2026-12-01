@@ -272,7 +272,7 @@ class ServiceNotificationManager(
             return currentNode
         }
         currentNodeUpdatedAt = now
-        runCatching {
+        val _ = runCatching {
             currentNode = NotificationPresentationFactory.resolveNodeName(
                 queryGroups = { names -> runCatching { Clash.queryGroupsBatch(names, ProxySort.Default) }.getOrDefault(emptyList()) },
                 queryGroupNames = { runCatching { Clash.queryGroupNames(false) }.getOrDefault(emptyList()) },

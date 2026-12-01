@@ -207,7 +207,7 @@ object Clash : ClashEngine {
             portal,
             dns,
             object : TunInterface {
-                override fun markSocket(fd: Int) { markSocket(fd) }
+                override fun markSocket(fd: Int) { val _ = markSocket(fd) }
                 override fun querySocketOwner(protocol: Int, source: String, target: String): String = querySocketOwner(
                     protocol,
                     parseInetSocketAddress(source),

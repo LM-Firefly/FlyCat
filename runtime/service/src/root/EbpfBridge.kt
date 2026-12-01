@@ -135,7 +135,7 @@ object EbpfBridgeMigration {
     private const val STORE_ID = "ebpf_bridge_state"
     //** 移除由启动独立 eBPF 桥接的版本写入的状态 */
     fun clearLegacyBridgeState() {
-        runCatching {
+        val _ = runCatching {
             val store = com.tencent.mmkv.MMKV.mmkvWithID(STORE_ID, com.tencent.mmkv.MMKV.MULTI_PROCESS_MODE)
             store.removeValueForKey("bridge_pid")
             store.removeValueForKey("bridge_start_time_ticks")

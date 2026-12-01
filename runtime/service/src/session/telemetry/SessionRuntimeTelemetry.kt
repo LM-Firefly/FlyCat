@@ -124,7 +124,7 @@ internal class SessionRuntimeTelemetry(
                 }
             } finally {
                 receiver.cancel()
-                runCatching { unsubscribe() }
+                val _ = runCatching { unsubscribe() }
                 host.onLogReady(false)
                 onLogReadyChanged(false)
             }
