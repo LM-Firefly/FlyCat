@@ -160,7 +160,7 @@ class RootTunManager(private val context: Context) {
     fun clearLegacyRuntimeCaches() {
         val rootStatus = rootTunStateStore.snapshot()
         if (!rootStatus.state.isActive && !rootStatus.runtimeReady) {
-            runCatching { rootTunStateStore.clear() }
+            val _ = runCatching { rootTunStateStore.clear() }
         }
         applyRootTunStatus(RootTunStatus())
     }

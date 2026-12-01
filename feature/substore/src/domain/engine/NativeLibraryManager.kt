@@ -103,7 +103,7 @@ object NativeLibraryManager {
                 .mapNotNull { it.packageName }
                 .distinct()
                 .forEach { pkgName ->
-                    runCatching {
+                    val _ = runCatching {
                         val extTime = appContext!!.packageManager.getPackageInfo(pkgName, 0).lastUpdateTime
                         editor.putLong("ext_update_time_$pkgName", extTime)
                     }

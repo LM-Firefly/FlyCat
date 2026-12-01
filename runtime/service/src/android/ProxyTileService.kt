@@ -78,7 +78,7 @@ class ProxyTileService : TileService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        runCatching { powerController.stop() }
+        val _ = runCatching { powerController.stop() }
         unregisterPhaseReceiver()
         profileManager.close()
         scope.cancel()
@@ -109,7 +109,7 @@ class ProxyTileService : TileService() {
     }
 
     private fun unregisterPhaseReceiver() {
-        phaseReceiver?.let { runCatching { unregisterReceiver(it) } }
+        phaseReceiver?.let { val _ = runCatching { unregisterReceiver(it) } }
         phaseReceiver = null
     }
 

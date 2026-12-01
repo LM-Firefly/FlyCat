@@ -165,6 +165,9 @@ jobs:
               $EXTRA_ARGS \
               :${{ inputs.module }}:assembleRelease \
               :${{ inputs.module }}:publishReleaseApks
+            # 暂存本产物线的 R8 映射：两线 MMKV 依赖不同，映射分开留存供崩溃栈去混淆。
+            mkdir -p r8-mapping
+            cp "${{ inputs.module }}/build/outputs/mapping/release/mapping.txt" "r8-mapping/mapping-${{ inputs.module }}-mmkv${mmkv_line}.txt"
           done
 
       - name: Upload raw APK artifact
@@ -177,3 +180,11 @@ jobs:
           if-no-files-found: error
           # APKs are already zip-compressed; store them uncompressed in the artifact zip.
           compression-level: 0
+
+      # R8 去混淆映射只留作排查资产：不随 release 发布；产物名避开 native-/apk-raw- 前缀，末端清理任务不会删除。
+      - name: Upload R8 mapping artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact_prefix }}-r8-mapping
+          path: r8-mapping/mapping-*.txt
+          if-no-files-found: error

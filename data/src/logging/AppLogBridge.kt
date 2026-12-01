@@ -115,7 +115,7 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
     override fun uncaughtException(thread: Thread, ex: Throwable) {
         handleException(ex)
         // Flush all MMKV mmap pages to disk before the process dies.
-        runCatching { MMKV.defaultMMKV().sync() }
+        val _ = runCatching { MMKV.defaultMMKV().sync() }
         defaultHandler?.uncaughtException(thread, ex) ?: run {
             Process.killProcess(Process.myPid())
             kotlin.system.exitProcess(10)

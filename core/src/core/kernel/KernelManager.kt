@@ -175,7 +175,7 @@ object KernelManager {
     }.getOrNull()
 
     private fun writeCachedIndex(context: Context, index: Index) {
-        runCatching {
+        val _ = runCatching {
             val file = File(context.filesDir, INDEX_CACHE_FILE)
             file.writeText(json.encodeToString(index))
         }

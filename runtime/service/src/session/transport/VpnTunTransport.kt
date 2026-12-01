@@ -138,7 +138,7 @@ class VpnTunTransport(
                 addRoute(NET_ANY6, 0)
             }
             explicitRouteExcludes.map(::parseCIDR).forEach {
-                runCatching {
+                val _ = runCatching {
                     excludeRoute(IpPrefix(InetAddress.getByName(it.ip), it.prefix))
                 }
             }
@@ -191,12 +191,12 @@ class VpnTunTransport(
         when (store.accessControlMode) {
             AccessControlMode.AcceptSelected -> {
                 (store.accessControlPackages + vpnService.packageName).forEach {
-                    runCatching { addAllowedApplication(it) }
+                    val _ = runCatching { addAllowedApplication(it) }
                 }
             }
             AccessControlMode.RejectSelected -> {
                 (store.accessControlPackages - vpnService.packageName).forEach {
-                    runCatching { addDisallowedApplication(it) }
+                    val _ = runCatching { addDisallowedApplication(it) }
                 }
             }
             AccessControlMode.AcceptAll -> Unit
