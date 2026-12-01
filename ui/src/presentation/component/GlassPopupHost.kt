@@ -21,6 +21,7 @@
 
 package com.github.lmfirefly.flycat.presentation.component
 
+import android.provider.Settings
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,11 +44,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.github.lmfirefly.flycat.presentation.theme.glassSurfaceBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.glassPopupBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.themePopupVisuals
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -70,13 +72,16 @@ val GlassPopupMenuSizing: GlassPopupSizing = GlassPopupSizing(
     maxWidth = 188.dp,
 )
 
-/** GlassTransformPopup 收起动画的近似时长（transformSpring 最慢响应 0.4s），超时后视作收起完成。*/
-private const val TransformDismissDelayMs: Long = 500L
+/**
+ * GlassTransformPopup 收起动画的落定时长上限（transformCenter 收起弹簧 response 0.4s / damping 0.8，带 visibilityThreshold 尾段约 0.7s）。
+ * 必须等动画落定再卸载：早卸载会以动画中值触发锚点 close-rebound，表现为面板骤然消失、按钮放大成圆形弹回的跳变。
+ * 弹簧时长受系统动画缩放（开发者选项 animator_duration_scale）等比影响，延时要同步乘缩放系数，否则缩放拉长动画时会在中途硬切。
+ */
+private const val TransformDismissDelayMs: Long = 1200L
 
 /**
  * 托管一个锚定的玻璃弹出层，并在其折叠动画完成前保持挂载。
- * 新增的 entries 形态菜单请直接使用库 [top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu]（同根 BoxScope 挂载）；
- * 本组件用于自由内容（分组标签/任意行组合）或需要窗口级挂载（PopupLayout/返回手势托管）的菜单。
+ * entries 形态菜单请使用 [GlassEntriesMenu]（DropdownEntry 数据模型宿主，复用本组件的弹层基元）；本组件直接面向自由行内容（分组标签/任意行组合）。菜单经 PopupLayout 以窗口级浮层挂载，可选择托管返回手势（[dismissOnBack]）。
  * 拥有级联页面的菜单会将其作为 [submenu] 传递；宿主随后会提供页面的位置、面板的测量宽度、背景采样层以及堆叠状态，从而确保页面与面板不会产生偏移。
  * [submenuContent] 仅在页面处于打开状态时才进行组合渲染。
  */
@@ -86,7 +91,7 @@ fun GlassPopupHost(
     onDismissRequest: () -> Unit,
     anchor: GlassPopupAnchor,
     anchorContent: @Composable () -> Unit,
-    backdrop: Backdrop? = glassSurfaceBackdrop(),
+    backdrop: Backdrop? = glassPopupBackdrop(),
     sizing: GlassPopupSizing = GlassPopupMenuSizing,
     visuals: GlassPopupVisuals = themePopupVisuals(),
     dismissOnBack: Boolean = false,
@@ -98,6 +103,7 @@ fun GlassPopupHost(
     val currentShow by rememberUpdatedState(show)
     val currentOnDismissFinished by rememberUpdatedState(onDismissFinished)
     val density = LocalDensity.current
+    val context = LocalContext.current
     val popupVisible = remember { mutableStateOf(false) }
     var menuWidth by remember { mutableStateOf(0.dp) }
     LaunchedEffect(show) { if (show) popupVisible.value = true }
@@ -112,10 +118,16 @@ fun GlassPopupHost(
             // 先以面板关闭状态进行布局，这样开场的变换动画才能真正生效。
             var expanded by remember { mutableStateOf(false) }
             LaunchedEffect(show) { expanded = show }
-            // 官方 GlassTransformPopup 无 onDismissFinished；收起动画（transformSpring 最长约 0.4s 响应）后再卸载弹出层并回调，近似 fork 版的「收起完成」语义。
+            // 官方 GlassTransformPopup 无 onDismissFinished；收起动画（transformCenter 收起弹簧 response 0.4s）后再卸载弹出层并回调，近似 fork 版的「收起完成」语义。
             LaunchedEffect(expanded) {
                 if (!expanded) {
-                    delay(TransformDismissDelayMs)
+                    // 弹簧时长随系统动画缩放等比变化，延时需同步乘缩放系数（scale=0 时动画瞬时完成，保留最短 100ms 兜底）。
+                    val motionScale = Settings.Global.getFloat(
+                        context.contentResolver,
+                        Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    )
+                    delay((TransformDismissDelayMs * motionScale).toLong().coerceAtLeast(100L))
                     if (!currentShow) {
                         popupVisible.value = false
                         currentOnDismissFinished()
@@ -135,6 +147,8 @@ fun GlassPopupHost(
                 sizing = sizing,
                 visuals = visuals,
                 stacked = submenu?.open == true,
+                // 库默认在级联子页展开时给父面板盖 40% 白/黑遮罩（GlassPopupDefaults.maskColor），会把玻璃父面板洗成奶白；层级关系已由缩放与次级面板的覆盖表达，去掉这层遮罩。
+                maskColor = Color.Transparent,
                 onMeasured = { size ->
                     menuWidth = with(density) { size.width.toDp() }
                 },
@@ -159,7 +173,7 @@ fun GlassPopupHost(
 
 /**
  * 级联菜单页面的打开状态，以及页面展开所依据那一行的边界范围。
- * 每个页面一个实例：触发该页面的那一行会以自身边界调用 [openAt]，其余一切由宿主掌控。[open] 是可读的，这样触发行就可以对其箭头执行动画。
+ * 同一菜单的各个级联页共用一个实例：触发页面的那一行以自己的边界调用 [openAt]，其余一切由宿主掌控。[open] 是可读的，这样触发行就可以对其箭头执行动画。
  */
 @Stable
 class GlassSubmenuState internal constructor() {

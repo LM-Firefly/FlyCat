@@ -72,6 +72,7 @@ import com.github.lmfirefly.flycat.presentation.component.dialog.AppActionBottom
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppBottomSheetAction
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppBottomSheetIconAction
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import com.github.lmfirefly.flycat.presentation.icon.flycat.ListChevronsUpDown
@@ -84,8 +85,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 
@@ -150,7 +149,7 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
             }
         }
     }
-    // 与全应用弹层同宿主（AppActionBottomSheet）：浮动玻璃标题带的按钮真实采样内容录制层；
+    // 与全应用弹层同宿主（AppActionBottomSheet）：浮动玻璃标题带的按钮真实采样壁纸录制层；
     // 且玻璃弹窗经 Scaffold 弹窗宿主渲染——此前 WindowBottomSheet 的独立 Dialog 窗口使排序弹窗登记后无人渲染。
     val sortMenuAnchor = rememberGlassPopupAnchor()
     // 选中态变化后强制整窗重绘：弹层多层玻璃各自是独立 RenderNode，部分提交时会出现"标题已新/按钮旧"的混合帧；整窗失效促使一次完整合成。
@@ -205,7 +204,7 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
                 if (selectedGroup != null) {
                     AppBottomSheetIconAction(
                         action = AppBottomSheetAction(
-                            icon = MiuixIcons.Glass.Back,
+                            icon = MiuixSymbol.Back,
                             contentDescription = FlyTxt.Component.Navigation.Back,
                             onClick = clearSelectionAndRedraw,
                         )

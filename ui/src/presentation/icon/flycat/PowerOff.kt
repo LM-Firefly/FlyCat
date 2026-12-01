@@ -46,7 +46,7 @@ val FlyCat.PowerOff: ImageVector
             group(translationX = 1f, translationY = 1f) {
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.5f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 ) {
@@ -55,7 +55,7 @@ val FlyCat.PowerOff: ImageVector
                 }
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.5f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 ) {
@@ -72,7 +72,7 @@ val FlyCat.PowerOff: ImageVector
                 }
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.5f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 ) {
@@ -81,7 +81,7 @@ val FlyCat.PowerOff: ImageVector
                 }
                 path(
                     stroke = SolidColor(Color.Black),
-                    strokeLineWidth = 2.5f,
+                    strokeLineWidth = 2.0f,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 ) {

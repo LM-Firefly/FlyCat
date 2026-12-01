@@ -59,12 +59,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.lmfirefly.flycat.core.model.AccessControlImportStrategy
 import com.github.lmfirefly.flycat.feature.settings.presentation.viewmodel.AccessControlViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
-import com.github.lmfirefly.flycat.presentation.component.GlassMenuDivider
-import com.github.lmfirefly.flycat.presentation.component.GlassMenuItem
-import com.github.lmfirefly.flycat.presentation.component.GlassPopupHost
-import com.github.lmfirefly.flycat.presentation.component.GlassPopupSubmenuItem
+import com.github.lmfirefly.flycat.presentation.component.GlassEntriesMenu
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
-import com.github.lmfirefly.flycat.presentation.component.GlassSubmenuPageHeader
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionAnchorIcon
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionPill
@@ -77,7 +73,6 @@ import com.github.lmfirefly.flycat.presentation.component.layout.rememberStandal
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
 import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.component.rememberAppIconBitmap
-import com.github.lmfirefly.flycat.presentation.component.rememberGlassSubmenuState
 import com.github.lmfirefly.flycat.presentation.component.state.SearchStatus
 import com.github.lmfirefly.flycat.presentation.component.state.TopAppBarAnim
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
@@ -87,10 +82,13 @@ import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme.spacing
 import com.github.lmfirefly.flycat.presentation.theme.LocalTopBarBackdrop
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.theme.isDarkTheme
 import com.github.lmfirefly.flycat.presentation.theme.themeEdgeStroke
 import org.koin.androidx.compose.koinViewModel
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.DropdownEntry
+import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -100,10 +98,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Search
-import top.yukonga.miuix.kmp.icon.basic.SearchCleanup
-import top.yukonga.miuix.kmp.icon.glass.Sort
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -312,7 +306,7 @@ private fun AccessControlSearchBar(
         onExpandedChange = {},
         leadingIcon = {
             Icon(
-                imageVector = MiuixIcons.Basic.Search,
+                imageVector = MiuixSymbol.Search,
                 contentDescription = FlyTxt.Component.Editor.Action.Search,
                 modifier = Modifier.size(AppTheme.sizes.searchIconTouchTarget).padding(start = spacing.space16, end = spacing.space8),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -325,7 +319,7 @@ private fun AccessControlSearchBar(
                     modifier = Modifier.size(AppTheme.sizes.searchIconTouchTarget).padding(start = spacing.space8, end = spacing.space16),
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Basic.SearchCleanup,
+                        imageVector = MiuixSymbol.SearchBoxClear,
                         contentDescription = FlyTxt.Component.Button.Clear,
                     )
                 }
@@ -343,32 +337,25 @@ private fun AccessControlSortMenu(
     onDismiss: () -> Unit,
     onSortModeChange: (AccessControlViewModel.SortMode) -> Unit,
 ) {
-    GlassPopupHost(
+    GlassEntriesMenu(
         show = show,
         onDismissRequest = onDismiss,
         anchor = anchor,
         anchorContent = { GlassTopActionAnchorIcon(FlyCat.ListChevronsUpDown) },
-    ) {
-        AccessControlViewModel.SortMode.entries.forEach { mode ->
-            GlassMenuItem(
-                text = mode.displayName,
-                selected = mode == sortMode,
-                onClick = {
-                    onSortModeChange(mode)
-                    onDismiss()
-                },
+        entries = remember(sortMode) {
+            listOf(
+                DropdownEntry(
+                    items = AccessControlViewModel.SortMode.entries.map { mode ->
+                        DropdownItem(
+                            text = mode.displayName,
+                            selected = mode == sortMode,
+                            onClick = { onSortModeChange(mode) },
+                        )
+                    },
+                ),
             )
-        }
-    }
-}
-
-/** 操作菜单的级联子页。 */
-private enum class OpsMenuPage {
-    None,
-    Batch,
-    Region,
-    ImportExport,
-    ImportStrategy,
+        },
+    )
 }
 
 @Composable
@@ -392,13 +379,6 @@ private fun AccessControlOperationsMenu(
     val context = LocalContext.current
     val clipboardManager = remember(context) { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val settings = FlyTxt.AccessControl.Settings
-    val submenu = rememberGlassSubmenuState(show)
-    var submenuPage by remember { mutableStateOf(OpsMenuPage.None) }
-    val applyAndClose: (() -> Unit) -> Unit = { action ->
-        action()
-        submenu.close()
-        onDismiss()
-    }
     val importFromClipboard = {
         val text = clipboardManager.primaryClip
             ?.takeIf { it.itemCount > 0 }
@@ -416,95 +396,71 @@ private fun AccessControlOperationsMenu(
         Unit
     }
 
-    GlassPopupHost(
+    GlassEntriesMenu(
         show = show,
         onDismissRequest = onDismiss,
         anchor = anchor,
         anchorContent = { GlassTopActionAnchorIcon(FlyCat.Bolt) },
-        submenu = submenu,
-        submenuContent = {
-            when (submenuPage) {
-                OpsMenuPage.Batch -> {
-                    GlassSubmenuPageHeader(submenu, settings.BatchOperation, anchor)
-                    GlassMenuItem(settings.SelectAll, onClick = { applyAndClose(onSelectAll) })
-                    GlassMenuItem(settings.DeselectAll, onClick = { applyAndClose(onDeselectAll) })
-                    GlassMenuItem(settings.Invert, onClick = { applyAndClose(onInvertSelection) })
-                }
-                OpsMenuPage.Region -> {
-                    GlassSubmenuPageHeader(submenu, settings.RegionQuickSelect, anchor)
-                    GlassMenuItem(settings.ChinaApps, onClick = { applyAndClose(onSelectChinaApps) })
-                    GlassMenuItem(settings.OverseasApps, onClick = { applyAndClose(onSelectNonChinaApps) })
-                }
-                OpsMenuPage.ImportExport -> {
-                    GlassSubmenuPageHeader(submenu, settings.ImportExport, anchor)
-                    GlassMenuItem(settings.Import, onClick = { applyAndClose(importFromClipboard) })
-                    GlassMenuItem(settings.Export, onClick = { applyAndClose(exportToClipboard) })
-                }
-                OpsMenuPage.ImportStrategy -> {
-                    GlassSubmenuPageHeader(submenu, FlyTxt.NetworkSettings.ProxyOptions.ImportStrategyTitle, anchor)
-                    GlassMenuItem(
-                        text = FlyTxt.MetaFeature.Backup.RestoreMerge,
-                        selected = importStrategy == AccessControlImportStrategy.MERGE,
-                        onClick = { applyAndClose { onImportStrategyChange(AccessControlImportStrategy.MERGE) } },
-                    )
-                    GlassMenuItem(
-                        text = FlyTxt.MetaFeature.Backup.RestoreOverwrite,
-                        selected = importStrategy == AccessControlImportStrategy.OVERWRITE,
-                        onClick = { applyAndClose { onImportStrategyChange(AccessControlImportStrategy.OVERWRITE) } },
-                    )
-                }
-                OpsMenuPage.None -> Unit
-            }
+        entries = remember(uiState.showSystemApps, uiState.selectedFirst, importStrategy) {
+            listOf(
+                DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = settings.ShowSystemApps,
+                            selected = uiState.showSystemApps,
+                            onClick = { onShowSystemAppsChange(!uiState.showSystemApps) },
+                        ),
+                        DropdownItem(
+                            text = settings.SelectedFirst,
+                            selected = uiState.selectedFirst,
+                            onClick = { onSelectedFirstChange(!uiState.selectedFirst) },
+                        ),
+                    ),
+                ),
+                DropdownEntry(
+                    items = listOf(
+                        DropdownItem(
+                            text = settings.BatchOperation,
+                            children = listOf(
+                                DropdownItem(text = settings.SelectAll, onClick = onSelectAll),
+                                DropdownItem(text = settings.DeselectAll, onClick = onDeselectAll),
+                                DropdownItem(text = settings.Invert, onClick = onInvertSelection),
+                            ),
+                        ),
+                        DropdownItem(
+                            text = settings.RegionQuickSelect,
+                            children = listOf(
+                                DropdownItem(text = settings.ChinaApps, onClick = onSelectChinaApps),
+                                DropdownItem(text = settings.OverseasApps, onClick = onSelectNonChinaApps),
+                            ),
+                        ),
+                        DropdownItem(
+                            text = settings.ImportExport,
+                            children = listOf(
+                                DropdownItem(text = settings.Import, onClick = importFromClipboard),
+                                DropdownItem(text = settings.Export, onClick = exportToClipboard),
+                            ),
+                        ),
+                        DropdownItem(
+                            text = FlyTxt.NetworkSettings.ProxyOptions.ImportStrategyTitle,
+                            children = listOf(
+                                DropdownItem(
+                                    text = FlyTxt.MetaFeature.Backup.RestoreMerge,
+                                    selected = importStrategy == AccessControlImportStrategy.MERGE,
+                                    onClick = { onImportStrategyChange(AccessControlImportStrategy.MERGE) },
+                                ),
+                                DropdownItem(
+                                    text = FlyTxt.MetaFeature.Backup.RestoreOverwrite,
+                                    selected = importStrategy == AccessControlImportStrategy.OVERWRITE,
+                                    onClick = { onImportStrategyChange(AccessControlImportStrategy.OVERWRITE) },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
         },
-    ) {
-        GlassMenuItem(
-            text = settings.ShowSystemApps,
-            selected = uiState.showSystemApps,
-            onClick = { applyAndClose { onShowSystemAppsChange(!uiState.showSystemApps) } },
-        )
-        GlassMenuItem(
-            text = settings.SelectedFirst,
-            selected = uiState.selectedFirst,
-            onClick = { applyAndClose { onSelectedFirstChange(!uiState.selectedFirst) } },
-        )
-        GlassMenuDivider()
-        GlassPopupSubmenuItem(
-            text = settings.BatchOperation,
-            anchor = anchor,
-            open = submenu.open && submenuPage == OpsMenuPage.Batch,
-            onOpen = { bounds ->
-                submenuPage = OpsMenuPage.Batch
-                submenu.openAt(bounds)
-            },
-        )
-        GlassPopupSubmenuItem(
-            text = settings.RegionQuickSelect,
-            anchor = anchor,
-            open = submenu.open && submenuPage == OpsMenuPage.Region,
-            onOpen = { bounds ->
-                submenuPage = OpsMenuPage.Region
-                submenu.openAt(bounds)
-            },
-        )
-        GlassPopupSubmenuItem(
-            text = settings.ImportExport,
-            anchor = anchor,
-            open = submenu.open && submenuPage == OpsMenuPage.ImportExport,
-            onOpen = { bounds ->
-                submenuPage = OpsMenuPage.ImportExport
-                submenu.openAt(bounds)
-            },
-        )
-        GlassPopupSubmenuItem(
-            text = FlyTxt.NetworkSettings.ProxyOptions.ImportStrategyTitle,
-            anchor = anchor,
-            open = submenu.open && submenuPage == OpsMenuPage.ImportStrategy,
-            onOpen = { bounds ->
-                submenuPage = OpsMenuPage.ImportStrategy
-                submenu.openAt(bounds)
-            },
-        )
-    }
+    )
 }
 
 @Composable

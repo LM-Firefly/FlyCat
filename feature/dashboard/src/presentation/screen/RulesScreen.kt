@@ -63,6 +63,7 @@ import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationB
 import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.component.state.SearchStatus
 import com.github.lmfirefly.flycat.presentation.component.state.TopAppBarAnim
+import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
 import com.github.lmfirefly.flycat.presentation.theme.isDarkTheme
@@ -76,9 +77,6 @@ import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Search
-import top.yukonga.miuix.kmp.icon.basic.SearchCleanup
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -93,37 +91,17 @@ fun RulesScreen(navigator: Navigator) {
     val mainListState = rememberLazyListState()
     val context = androidx.compose.ui.platform.LocalContext.current
     val mainLikePadding = rememberStandalonePageMainPadding()
-
-    var searchStatus by remember {
-        mutableStateOf(
-            SearchStatus(
-                label = FlyTxt.Rules.SearchHint,
-                searchText = state.searchQuery,
-            )
-        )
-    }
+    var searchStatus by remember { mutableStateOf(SearchStatus(label = FlyTxt.Rules.SearchHint, searchText = state.searchQuery)) }
     val dynamicTopPadding by remember { derivedStateOf { spacing.space12 * (1f - scrollBehavior.state.collapsedFraction) } }
     val listStartPadding = spacing.screenHorizontal
     val listEndPadding = spacing.screenHorizontal
-
     LaunchedEffect(state.toggleError) {
         val error = state.toggleError ?: return@LaunchedEffect
         context.toast(FlyTxt.Rules.Message.ToggleFailed.format(error))
         viewModel.consumeToggleError()
     }
-
-    LaunchedEffect(searchStatus.searchText) {
-        if (searchStatus.searchText != state.searchQuery) {
-            viewModel.setSearchQuery(searchStatus.searchText)
-        }
-    }
-
-    LaunchedEffect(state.searchQuery) {
-        if (searchStatus.searchText != state.searchQuery) {
-            searchStatus = searchStatus.copy(searchText = state.searchQuery)
-        }
-    }
-
+    LaunchedEffect(searchStatus.searchText) { if (searchStatus.searchText != state.searchQuery) { viewModel.setSearchQuery(searchStatus.searchText) } }
+    LaunchedEffect(state.searchQuery) { if (searchStatus.searchText != state.searchQuery) { searchStatus = searchStatus.copy(searchText = state.searchQuery) } }
     Box(modifier = Modifier.fillMaxSize()) {
         GlassScaffold(
             topBar = {
@@ -149,49 +127,14 @@ fun RulesScreen(navigator: Navigator) {
         ) { innerPadding ->
             if (searchStatus.shouldCollapse()) {
                 when {
-                    state.isLoading && state.rules.isEmpty() -> {
-                        CenteredText(
-                            firstLine = FlyTxt.Rules.Empty.Loading,
-                            secondLine = FlyTxt.Rules.Empty.LoadingHint,
-                        )
-                    }
-
-                    !state.isRunning && state.rules.isEmpty() -> {
-                        CenteredText(
-                            firstLine = FlyTxt.Rules.Empty.NotRunning,
-                            secondLine = FlyTxt.Rules.Empty.NotRunningHint,
-                        )
-                    }
-
-                    state.rules.isEmpty() -> {
-                        CenteredText(
-                            firstLine = FlyTxt.Rules.Empty.NoRules,
-                            secondLine = FlyTxt.Rules.Empty.NoRulesHint,
-                        )
-                    }
-
-                    searchStatus.searchText.isNotBlank() && filteredRules.isEmpty() -> {
-                        CenteredText(
-                            firstLine = FlyTxt.Rules.Empty.NoResults,
-                            secondLine = searchStatus.searchText,
-                        )
-                    }
-
+                    state.isLoading && state.rules.isEmpty() -> { CenteredText(firstLine = FlyTxt.Rules.Empty.Loading, secondLine = FlyTxt.Rules.Empty.LoadingHint) }
+                    !state.isRunning && state.rules.isEmpty() -> { CenteredText(firstLine = FlyTxt.Rules.Empty.NotRunning, secondLine = FlyTxt.Rules.Empty.NotRunningHint) }
+                    state.rules.isEmpty() -> { CenteredText(firstLine = FlyTxt.Rules.Empty.NoRules, secondLine = FlyTxt.Rules.Empty.NoRulesHint) }
+                    searchStatus.searchText.isNotBlank() && filteredRules.isEmpty() -> { CenteredText(firstLine = FlyTxt.Rules.Empty.NoResults, secondLine = searchStatus.searchText) }
                     else -> {
-                        ScreenLazyColumn(
-                            scrollBehavior = scrollBehavior,
-                            innerPadding = combinePaddingValues(innerPadding, mainLikePadding),
-                            lazyListState = mainListState,
-                        ) {
+                        ScreenLazyColumn(scrollBehavior = scrollBehavior, innerPadding = combinePaddingValues(innerPadding, mainLikePadding), lazyListState = mainListState) {
                             items(items = filteredRules, key = { it.index }, contentType = { "rule" }) { rule ->
-                                RuleCard(
-                                    rule = rule,
-                                    enabled = !rule.disabled,
-                                    toggling = rule.index in state.togglingIndexes,
-                                    onEnabledChange = { enabled ->
-                                        viewModel.setRuleEnabled(rule.index, enabled)
-                                    },
-                                )
+                                RuleCard(rule = rule, enabled = !rule.disabled, toggling = rule.index in state.togglingIndexes, onEnabledChange = { enabled -> viewModel.setRuleEnabled(rule.index, enabled) })
                             }
                         }
                     }
@@ -202,14 +145,7 @@ fun RulesScreen(navigator: Navigator) {
 }
 
 @Composable
-private fun RulesSearchBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    label: String,
-    topPadding: androidx.compose.ui.unit.Dp,
-    startPadding: androidx.compose.ui.unit.Dp,
-    endPadding: androidx.compose.ui.unit.Dp,
-) {
+private fun RulesSearchBar(query: String, onQueryChange: (String) -> Unit, label: String, topPadding: androidx.compose.ui.unit.Dp, startPadding: androidx.compose.ui.unit.Dp, endPadding: androidx.compose.ui.unit.Dp) {
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val isLightTheme = !isDarkTheme()
@@ -227,7 +163,7 @@ private fun RulesSearchBar(
         onExpandedChange = {},
         leadingIcon = {
             Icon(
-                imageVector = MiuixIcons.Basic.Search,
+                imageVector = MiuixSymbol.Search,
                 contentDescription = FlyTxt.Component.Editor.Action.Search,
                 modifier = Modifier.size(AppTheme.sizes.searchIconTouchTarget).padding(start = AppTheme.spacing.space16, end = AppTheme.spacing.space8),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -235,14 +171,8 @@ private fun RulesSearchBar(
         },
         trailingIcon = {
             AnimatedVisibility(visible = query.isNotEmpty()) {
-                IconButton(
-                    onClick = { onQueryChange("") },
-                    modifier = Modifier.size(AppTheme.sizes.searchIconTouchTarget).padding(start = AppTheme.spacing.space8, end = AppTheme.spacing.space16),
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Basic.SearchCleanup,
-                        contentDescription = FlyTxt.Component.Button.Clear,
-                    )
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(AppTheme.sizes.searchIconTouchTarget).padding(start = AppTheme.spacing.space8, end = AppTheme.spacing.space16)) {
+                    Icon(imageVector = MiuixSymbol.SearchBoxClear, contentDescription = FlyTxt.Component.Button.Clear)
                 }
             }
         },
@@ -251,61 +181,20 @@ private fun RulesSearchBar(
 }
 
 @Composable
-private fun RuleCard(
-    rule: RuntimeRule,
-    enabled: Boolean,
-    toggling: Boolean,
-    onEnabledChange: (Boolean) -> Unit,
-) {
+private fun RuleCard(rule: RuntimeRule, enabled: Boolean, toggling: Boolean, onEnabledChange: (Boolean) -> Unit) {
     val spacing = AppTheme.spacing
     val totalCount = rule.hitCount + rule.missCount
-    val hitRate = if (totalCount > 0L) {
-        String.format(Locale.getDefault(), "%.1f%%", rule.hitCount * 100.0 / totalCount)
-    } else {
-        "-"
-    }
-
+    val hitRate = if (totalCount > 0L) { String.format(Locale.getDefault(), "%.1f%%", rule.hitCount * 100.0 / totalCount) } else { "-" }
     Card(modifier = Modifier.padding(vertical = spacing.space4)) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space16, vertical = spacing.space12)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.space12),
-            ) {
-                Text(
-                    text = rule.payload.ifBlank { "#${rule.index}" },
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                GlassSwitch(
-                    checked = enabled,
-                    onCheckedChange = onEnabledChange,
-                    enabled = !toggling,
-                )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space12)) {
+                Text(text = rule.payload.ifBlank { "#${rule.index}" }, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                GlassSwitch(checked = enabled, onCheckedChange = onEnabledChange, enabled = !toggling)
             }
             Spacer(modifier = Modifier.size(spacing.space4))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.space12),
-            ) {
-                Text(
-                    text = "${rule.type.ifBlank { "-" }}  ·  ${rule.proxy.ifBlank { "-" }}",
-                    modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = FlyTxt.Rules.Label.HitRate.format(hitRate),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.space12)) {
+                Text(text = "${rule.type.ifBlank { "-" }}  ·  ${rule.proxy.ifBlank { "-" }}", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = FlyTxt.Rules.Label.HitRate.format(hitRate), style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
             }
         }
     }
