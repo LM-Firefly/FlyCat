@@ -35,20 +35,25 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +70,7 @@ import com.github.lmfirefly.flycat.locale.FlyTxt
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopIconButton
 import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
+import com.github.lmfirefly.flycat.presentation.component.NoOpNestedScrollConnection
 import com.github.lmfirefly.flycat.presentation.component.card.Card
 import com.github.lmfirefly.flycat.presentation.component.dialog.AppDialog
 import com.github.lmfirefly.flycat.presentation.component.layout.ScreenLazyColumn
@@ -83,6 +89,7 @@ import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.glassSurfaceBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.horizontalPadding
 import com.github.lmfirefly.flycat.presentation.util.toast
+import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
@@ -104,7 +111,9 @@ fun PrivilegedServiceScreen(navigator: Navigator) {
     val pairRequest by viewModel.pairDialogRequest.collectAsStateWithLifecycle()
     val pairDismiss by viewModel.pairDialogDismissRequest.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = remember { listOf("Root", "ADB", FlyTxt.AppSettings.ServiceSection.PrivilegeTabManual, FlyTxt.AppSettings.ServiceSection.PrivilegeTabExternal) }
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState { tabs.size }
     var showPairDialog by remember { mutableStateOf(false) }
     val pairCodeState = rememberTextFieldState()
     val pairPortState = rememberTextFieldState()
@@ -153,128 +162,76 @@ fun PrivilegedServiceScreen(navigator: Navigator) {
         }
     ) { innerPadding ->
         val mainLikePadding = rememberStandalonePageMainPadding()
-        ScreenLazyColumn(
-            scrollBehavior = scrollBehavior,
-            innerPadding = combinePaddingValues(innerPadding, mainLikePadding),
-        ) {
-            item {
-                Card {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (uiState.running) {
-                                    FlyTxt.AppSettings.ServiceSection.PrivilegeStatusConnected
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 0,
+            // 与 ScreenLazyColumn 同款：禁用 pager 拉伸过滚动，其嵌套滚动仲裁会吞掉页内列表的竖向滚动。
+            overscrollEffect = null,
+            pageNestedScrollConnection = NoOpNestedScrollConnection,
+        ) { page ->
+            val listState = rememberSaveable(page, saver = LazyListState.Saver) { LazyListState() }
+            ScreenLazyColumn(
+                scrollBehavior = scrollBehavior,
+                innerPadding = combinePaddingValues(innerPadding, mainLikePadding),
+                lazyListState = listState,
+            ) {
+                item {
+                    /** 顶部快捷启停圆钮（对照 priv-ui）：▶ 按当前页来源启动，■ 停止。 */
+                    PrivilegeStatusCard(
+                        uiState = uiState,
+                        onPlayStopClick = {
+                            if (!uiState.busy && (uiState.running || page != 2)) {
+                                if (uiState.running) {
+                                    viewModel.stop()
                                 } else {
-                                    FlyTxt.AppSettings.ServiceSection.PrivilegeStatusDisconnected
-                                },
-                                color = MiuixTheme.colorScheme.onSurface,
-                            )
-                            uiState.sourceText?.let { source ->
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = source,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                )
-                            }
-                        }
-                        /** 顶部快捷启停圆钮（对照 priv-ui）：▶ 按当前标签页来源启动，■ 停止。 */
-                        GlassTopIconButton(
-                            action = GlassTopAction(
-                                icon = if (uiState.running) FlyCat.Square else FlyCat.Play,
-                                contentDescription = if (uiState.running) {
-                                    FlyTxt.AppSettings.ServiceSection.PrivilegeStop
-                                } else {
-                                    FlyTxt.AppSettings.ServiceSection.PrivilegeStartButton
-                                },
-                                tint = if (uiState.running) {
-                                    MiuixTheme.colorScheme.error
-                                } else {
-                                    MiuixTheme.colorScheme.primary
-                                },
-                                fallbackFill = MiuixTheme.colorScheme.secondaryVariant.copy(alpha = AppTheme.opacity.surfaceVariant),
-                                onClick = {
-                                    if (!uiState.busy && (uiState.running || selectedTab != 2)) {
-                                        if (uiState.running) {
-                                            viewModel.stop()
-                                        } else {
-                                            when (selectedTab) {
-                                                0 -> viewModel.start(PrivilegeStartSource.ROOT)
-                                                1 -> withLocalNetwork { viewModel.pairAndStart(pairingCode = "") }
-                                                3 -> viewModel.start(PrivilegeStartSource.SHIZUKU)
-                                                else -> Unit
-                                            }
-                                        }
+                                    when (page) {
+                                        0 -> viewModel.start(PrivilegeStartSource.ROOT)
+                                        1 -> withLocalNetwork { viewModel.pairAndStart(pairingCode = "") }
+                                        3 -> viewModel.start(PrivilegeStartSource.SHIZUKU)
+                                        else -> Unit
                                     }
-                                },
-                            ),
-                            backdrop = LocalGlassBackdrop.current ?: glassSurfaceBackdrop(),
-                        )
+                                }
+                            }
+                        },
+                    )
+                }
+                item {
+                    AppSegmentedTabRow(
+                        tabs = tabs,
+                        selectedTabIndex = pagerState.currentPage,
+                        onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                        pageFraction = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                        modifier = Modifier.horizontalPadding().padding(vertical = 8.dp),
+                    )
+                    when (page) {
+                        0 -> PrivilegeRootTab(uiState, viewModel)
+                        1 ->
+                            PrivilegeAdbTab(
+                                uiState = uiState,
+                                onPairClick = { showPairDialog = true },
+                                onStartAdb = { withLocalNetwork { viewModel.pairAndStart(pairingCode = "") } },
+                                onTcpControl = { withLocalNetwork { viewModel.configureTcp(enabled = uiState.tcpPort == null) } },
+                                onStartTcp = { withLocalNetwork { viewModel.start(PrivilegeStartSource.TCP) } },
+                            )
+                        2 -> PrivilegeManualTab(uiState, context)
+                        3 -> PrivilegeExternalTab(uiState, viewModel)
                     }
                 }
-            }
-            item {
-                val tabs = listOf("Root", "ADB", FlyTxt.AppSettings.ServiceSection.PrivilegeTabManual, FlyTxt.AppSettings.ServiceSection.PrivilegeTabExternal)
-                AppSegmentedTabRow(
-                    tabs = tabs,
-                    selectedTabIndex = selectedTab,
-                    onTabSelected = { selectedTab = it },
-                    modifier = Modifier.horizontalPadding().padding(vertical = 8.dp),
-                )
-                when (selectedTab) {
-                    0 -> PrivilegeRootTab(uiState, viewModel)
-                    1 ->
-                        PrivilegeAdbTab(
-                            uiState = uiState,
-                            onPairClick = { showPairDialog = true },
-                            onStartAdb = { withLocalNetwork { viewModel.pairAndStart(pairingCode = "") } },
-                            onTcpControl = { withLocalNetwork { viewModel.configureTcp(enabled = uiState.tcpPort == null) } },
-                            onStartTcp = { withLocalNetwork { viewModel.start(PrivilegeStartSource.TCP) } },
+                item {
+                    if (logLines.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PrivilegeLogCard(
+                            logLines = logLines,
+                            onCopy = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    ClipData.newPlainText("priv-kit startup log", viewModel.copyStartupLog())
+                                )
+                                context.toast(FlyTxt.AppSettings.ServiceSection.PrivilegeManualCopied)
+                            },
+                            onClear = viewModel::clearStartupLog,
                         )
-                    2 -> PrivilegeManualTab(uiState, context)
-                    3 -> PrivilegeExternalTab(uiState, viewModel)
-                }
-            }
-            item {
-                if (logLines.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Card {
-                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = FlyTxt.AppSettings.ServiceSection.PrivilegeLogTitle,
-                                    modifier = Modifier.weight(1f),
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                )
-                                Icon(
-                                    imageVector = FlyCat.Copy,
-                                    contentDescription = FlyTxt.AppSettings.ServiceSection.PrivilegeLogCopy,
-                                    modifier = Modifier.size(20.dp).clickable {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(
-                                            ClipData.newPlainText("priv-kit startup log", viewModel.copyStartupLog())
-                                        )
-                                        context.toast(FlyTxt.AppSettings.ServiceSection.PrivilegeManualCopied)
-                                    },
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                )
-                                Spacer(modifier = Modifier.width(16.dp))
-                                Icon(
-                                    imageVector = FlyCat.Close,
-                                    contentDescription = FlyTxt.AppSettings.ServiceSection.PrivilegeLogClose,
-                                    modifier = Modifier.size(20.dp).clickable { viewModel.clearStartupLog() },
-                                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = logLines.joinToString("\n"),
-                                fontFamily = FontFamily.Monospace,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                            )
-                        }
                     }
                 }
             }
@@ -332,6 +289,87 @@ fun PrivilegedServiceScreen(navigator: Navigator) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PrivilegeStatusCard(uiState: PrivilegedServiceViewModel.UiState, onPlayStopClick: () -> Unit) {
+    Card {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (uiState.running) {
+                        FlyTxt.AppSettings.ServiceSection.PrivilegeStatusConnected
+                    } else {
+                        FlyTxt.AppSettings.ServiceSection.PrivilegeStatusDisconnected
+                    },
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                uiState.sourceText?.let { source ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = source,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                    )
+                }
+            }
+            /** 顶部快捷启停圆钮（对照 priv-ui）：▶ 按当前标签页来源启动，■ 停止。 */
+            GlassTopIconButton(
+                action = GlassTopAction(
+                    icon = if (uiState.running) FlyCat.Square else FlyCat.Play,
+                    contentDescription = if (uiState.running) {
+                        FlyTxt.AppSettings.ServiceSection.PrivilegeStop
+                    } else {
+                        FlyTxt.AppSettings.ServiceSection.PrivilegeStartButton
+                    },
+                    tint = if (uiState.running) {
+                        MiuixTheme.colorScheme.error
+                    } else {
+                        MiuixTheme.colorScheme.primary
+                    },
+                    fallbackFill = MiuixTheme.colorScheme.secondaryVariant.copy(alpha = AppTheme.opacity.surfaceVariant),
+                    onClick = onPlayStopClick,
+                ),
+                backdrop = LocalGlassBackdrop.current ?: glassSurfaceBackdrop(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrivilegeLogCard(logLines: List<String>, onCopy: () -> Unit, onClear: () -> Unit) {
+    Card {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = FlyTxt.AppSettings.ServiceSection.PrivilegeLogTitle,
+                    modifier = Modifier.weight(1f),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Icon(
+                    imageVector = FlyCat.Copy,
+                    contentDescription = FlyTxt.AppSettings.ServiceSection.PrivilegeLogCopy,
+                    modifier = Modifier.size(20.dp).clickable(onClick = onCopy),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Icon(
+                    imageVector = FlyCat.Close,
+                    contentDescription = FlyTxt.AppSettings.ServiceSection.PrivilegeLogClose,
+                    modifier = Modifier.size(20.dp).clickable(onClick = onClear),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = logLines.joinToString("\n"),
+                fontFamily = FontFamily.Monospace,
+                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+            )
         }
     }
 }
