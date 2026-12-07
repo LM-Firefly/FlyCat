@@ -21,6 +21,10 @@
 
 package com.github.lmfirefly.flycat.presentation.component.dialog
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,27 +32,32 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -73,6 +82,7 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.glassBottomSheetSurface
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
+import top.yukonga.miuix.kmp.layout.BottomSheetSurfaceScope
 import top.yukonga.miuix.kmp.layout.SheetMotion
 import top.yukonga.miuix.kmp.material.EdgeStroke
 import top.yukonga.miuix.kmp.material.GlassMaterial
@@ -130,8 +140,8 @@ fun AppActionBottomSheet(
     endAction: (@Composable (() -> Unit))? = null,
     backgroundColor: Color = Color.Unspecified,
     enableWindowDim: Boolean = true,
-    cornerRadius: androidx.compose.ui.unit.Dp = themeCardCornerRadius(),
-    sheetMaxWidth: androidx.compose.ui.unit.Dp = BottomSheetDefaults.maxWidth,
+    cornerRadius: Dp = themeCardCornerRadius(),
+    sheetMaxWidth: Dp = BottomSheetDefaults.maxWidth,
     onDismissFinished: (() -> Unit)? = null,
     outsideMargin: DpSize = BottomSheetDefaults.outsideMargin,
     insideMargin: DpSize = AppBottomSheetDefaults.insideMargin,
@@ -148,6 +158,7 @@ fun AppActionBottomSheet(
     val resolvedBackgroundColor = if (backgroundColor == Color.Unspecified) { AppBottomSheetDefaults.backgroundColor() } else { backgroundColor }
     val resolvedDragHandleColor = if (dragHandleColor == Color.Unspecified) { AppBottomSheetDefaults.dragHandleColor() } else { dragHandleColor }
     val pageWallpaperBackdrop = LocalGlassBackdrop.current
+    val blurBackdrop = pageWallpaperBackdrop?.takeIf { isRuntimeShaderSupported() }
     val wrappedStartAction: (@Composable () -> Unit)? = if (startAction == null) { null } else { { CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) { startAction() } } }
     val wrappedEndAction: (@Composable () -> Unit)? = if (endAction == null) { null } else { { CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) { endAction() } } }
     val sheetContent: @Composable (PaddingValues) -> Unit = { headerPadding ->
@@ -159,11 +170,11 @@ fun AppActionBottomSheet(
             onSheetTopPositioned?.invoke(windowLocation[1] + coordinates.positionInWindow().y)
         }) { CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) { Column(modifier = Modifier.fillMaxWidth().padding(top = headerPadding.calculateTopPadding())) { content() } } }
     }
-    if (pageWallpaperBackdrop != null && isRuntimeShaderSupported()) {
+    if (blurBackdrop != null) {
         PureBlurGlassBottomSheet(
             onDismissRequest = onDismissRequest,
             show = show,
-            backdrop = pageWallpaperBackdrop,
+            backdrop = blurBackdrop,
             modifier = modifier,
             enableWindowDim = enableWindowDim,
             defaultWindowInsetsPadding = defaultWindowInsetsPadding,
@@ -180,7 +191,7 @@ fun AppActionBottomSheet(
             dragHandleColor = resolvedDragHandleColor,
             material = material,
             stroke = stroke,
-            containerColor = resolvedBackgroundColor,
+            backgroundColor = resolvedBackgroundColor,
             onDismissFinished = onDismissFinished,
             content = sheetContent,
         )
@@ -214,8 +225,9 @@ fun AppActionBottomSheet(
 }
 
 /**
- * 顶栏 PureBlurTopAppBar 同思路的弹层宿主：库内渐进通道会固定叠加表面色遮罩（scrimBrush）与混色，因此改经公开的 [BottomSheetOverlayLayout] 保留布局、拖拽与宿主，并在正文顶层绘制无染色渐进模糊，而非使用库内头部背景通道。
- * 渐进带严格止于 header 底边，不使用库默认 24dp overhang，避免正文卡片出现死色块；头部只采样面板衬底，覆盖层位于正文之上、标题控件之下，避免卡片边缘描边被模糊成亮条。无 RuntimeShader 或无壁纸录制层时回退 [GlassBottomSheet]，其回退通道本就只画固色渐隐。
+ * 玻璃生效时的纯渐进模糊弹层：对齐官方 progressiveBlur 分支的布局/动效，但标题带只画模糊纹理。
+ * 官方带内固定叠加 `containerColor.copy(alpha = …)` 的 scrim 渐变与混合层（透明容器色会按黑色 RGB 上色），无法配置为纯模糊，故改用公开的 [BottomSheetOverlayLayout] 自行组装。
+ * dimColor 固定取透明：同时去掉窗口变暗与面板采样经 ScrimBackdrop 的压暗；点击外部关闭走独立手势层，不依赖 dim。
  */
 @Composable
 private fun PureBlurGlassBottomSheet(
@@ -229,8 +241,8 @@ private fun PureBlurGlassBottomSheet(
     enableNestedScroll: Boolean,
     renderInRootScaffold: Boolean,
     title: String,
-    startAction: (@Composable (() -> Unit))?,
-    endAction: (@Composable (() -> Unit))?,
+    startAction: (@Composable (() -> Unit))? = null,
+    endAction: (@Composable (() -> Unit))? = null,
     cornerRadius: Dp,
     sheetMaxWidth: Dp,
     outsideMargin: DpSize,
@@ -238,55 +250,48 @@ private fun PureBlurGlassBottomSheet(
     dragHandleColor: Color,
     material: GlassMaterial,
     stroke: EdgeStroke?,
-    containerColor: Color,
+    backgroundColor: Color,
     onDismissFinished: (() -> Unit)?,
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    // 头部只采样面板衬底，避免把正文卡片复制进模糊层；渐进带覆盖在正文之上，标题控件仍由库绘制在最上层。
     val sheetSurfaceBackdrop = rememberLayerBackdrop()
-    val density = LocalDensity.current
-    val rampDistancePx = with(density) { GlassBottomSheetDefaults.ProgressiveBlurRampDistance.toPx() }
-    val horizontalInsetPx = with(density) { insideMargin.width.roundToPx() }
-    val contentScrollOffset = remember { mutableFloatStateOf(0f) }
-    val scrollOffset: () -> Float = remember(contentScrollOffset) { { contentScrollOffset.floatValue } }
-    val bodyScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed.y != 0f && (source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect)) { contentScrollOffset.floatValue = (contentScrollOffset.floatValue - consumed.y).coerceAtLeast(0f) }
-                return Offset.Zero
+    var bodyCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val sheetSceneBackdrop = rememberLayerBackdrop(
+        onDrawUnderlay = {
+            val coordinates = bodyCoordinates?.takeIf { it.isAttached }
+            with(sheetSurfaceBackdrop) { drawBackdrop(this@rememberLayerBackdrop, coordinates) }
+        },
+    )
+    val overhangPx = with(LocalDensity.current) { GlassBottomSheetDefaults.ProgressiveBlurOverhang.roundToPx().coerceAtLeast(0) }
+    // 官方 SheetHeaderProgressiveGradient 为私有常量，此处复刻。
+    val bandGradient = remember { ProgressiveBlur.Top.copy(curve = 0.25f) }
+    var headerSession by remember { mutableIntStateOf(0) }
+    var isContentScrolled by remember(headerSession) { mutableStateOf(false) }
+    val headerTransition = key(headerSession) { updateTransition(isContentScrolled, label = "appBottomSheetHeaderFloat") }
+    // 复刻内部 GlassMotion.headerBandFade()。
+    val maskProgress = headerTransition.animateFloat(transitionSpec = { tween(durationMillis = 100, easing = LinearEasing) }, label = "appBottomSheetHeaderMask") { if (it) 1f else 0f }
+    val sheetShape = remember(cornerRadius) { GlassShape(topStart = cornerRadius, topEnd = cornerRadius, bottomEnd = 0.dp, bottomStart = 0.dp) }
+    val surface: @Composable BottomSheetSurfaceScope.() -> Modifier = glassBottomSheetSurface(backdrop = backdrop, material = material, stroke = null, containerColor = backgroundColor)
+    val foregroundSurface: @Composable BottomSheetSurfaceScope.() -> Modifier = { Modifier.clip(sheetShape).glassSheetEdgeStroke(shape = sheetShape, stroke = stroke, isOverscroll = isOverscroll) }
+    val headerBackground: @Composable (scrollOffset: () -> Float, headerHeightPx: () -> Int) -> Unit = { scrollOffset, headerHeightPx ->
+        LaunchedEffect(scrollOffset, headerSession) { snapshotFlow { scrollOffset() > 0.5f }.collect { isContentScrolled = it } }
+        val bandActive by remember(maskProgress) { computedStateOf { maskProgress.value > 0.001f } }
+        Box(
+            modifier = Modifier.fillMaxWidth()
+            .layout { measurable, constraints ->
+                val heightPx = (headerHeightPx() + overhangPx).coerceIn(0, constraints.maxHeight)
+                val placeable = measurable.measure(constraints.copy(minHeight = heightPx, maxHeight = heightPx))
+                layout(placeable.width, heightPx) { placeable.placeRelative(0, 0) }
             }
-        }
-    }
-    val backgroundModifier: @Composable (() -> Float) -> Modifier = remember(sheetSurfaceBackdrop) { { Modifier.layerBackdrop(sheetSurfaceBackdrop) } }
-    val bodyModifier: @Composable (() -> Float) -> Modifier = remember(bodyScrollConnection) { { Modifier.nestedScroll(bodyScrollConnection) } }
-    val overlaidContent: @Composable (PaddingValues) -> Unit = { headerPadding ->
-        val headerHeightPx = with(density) { headerPadding.calculateTopPadding().roundToPx() }
-        val bandActive by remember(rampDistancePx) { computedStateOf { (contentScrollOffset.floatValue / rampDistancePx).coerceIn(0f, 1f) > 0.001f } }
-        Layout(
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                Box(Modifier.fillMaxWidth()) { content(headerPadding) }
-                Box(
-                    modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = (contentScrollOffset.floatValue / rampDistancePx).coerceIn(0f, 1f) }.progressiveTextureBlur(
-                        backdrop = sheetSurfaceBackdrop,
-                        shape = RectangleShape,
-                        gradient = ProgressiveBlur.Top.copy(curve = 0.25f),
-                        blurRadius = GlassBottomSheetDefaults.ProgressiveBlurRadius.value,
-                        enabled = bandActive,
-                    ),
-                )
-            },
-        ) { measurables, constraints ->
-            val contentPlaceable = measurables[0].measure(constraints)
-            val overlayHeight = headerHeightPx.coerceIn(0, contentPlaceable.height)
-            val overlayWidth = contentPlaceable.width + horizontalInsetPx * 2
-            val overlayPlaceable = measurables[1].measure(Constraints.fixed(overlayWidth, overlayHeight))
-            layout(contentPlaceable.width, contentPlaceable.height) {
-                contentPlaceable.placeRelative(0, 0)
-                // 正文容器自带水平内缩；覆盖层向左延伸相同距离，才能铺满 header 全宽。
-                overlayPlaceable.placeRelative(-horizontalInsetPx, 0)
-            }
-        }
+            .graphicsLayer { alpha = maskProgress.value }
+            .progressiveTextureBlur(
+                backdrop = sheetSceneBackdrop,
+                shape = RectangleShape,
+                gradient = bandGradient,
+                blurRadius = GlassBottomSheetDefaults.ProgressiveBlurRadius.value,
+                enabled = bandActive,
+            ),
+        )
     }
     BottomSheetOverlayLayout(
         show = show,
@@ -294,11 +299,15 @@ private fun PureBlurGlassBottomSheet(
         title = title,
         startAction = startAction,
         endAction = endAction,
+        backgroundColor = backgroundColor,
         enableWindowDim = enableWindowDim,
         cornerRadius = cornerRadius,
         sheetMaxWidth = sheetMaxWidth,
         onDismissRequest = onDismissRequest,
-        onDismissFinished = onDismissFinished,
+        onDismissFinished = {
+            headerSession++
+            onDismissFinished?.invoke()
+        },
         outsideMargin = outsideMargin,
         insideMargin = insideMargin,
         defaultWindowInsetsPadding = defaultWindowInsetsPadding,
@@ -306,21 +315,29 @@ private fun PureBlurGlassBottomSheet(
         allowDismiss = allowDismiss,
         enableNestedScroll = enableNestedScroll,
         renderInRootScaffold = renderInRootScaffold,
-        dimColor = GlassBottomSheetDefaults.ScrimColor,
+        dimColor = Color.Transparent,
         motion = SheetMotion.Glass,
         overlayHeader = true,
-        surface = glassBottomSheetSurface(backdrop, material, stroke = null, containerColor),
-        foregroundSurface = {
-            // 整层按弹窗圆角裁剪（渐进色带是矩形，不裁会把顶部圆角盖方），描边随之画在最上层——与库 glassBottomSheetForegroundSurface 同构。
-            val shape = remember(cornerRadius) { GlassShape(topStart = cornerRadius, topEnd = cornerRadius, bottomEnd = 0.dp, bottomStart = 0.dp) }
-            Modifier.clip(shape).drawWithContent {
-                drawContent()
-                if (!isOverscroll && stroke != null) { drawEdgeStroke(shape = shape, stroke = stroke) }
-            }
-        },
-        backgroundModifier = backgroundModifier,
-        bodyModifier = bodyModifier,
-        scrollOffset = scrollOffset,
-        content = overlaidContent,
+        surface = surface,
+        foregroundSurface = foregroundSurface,
+        headerBackground = headerBackground,
+        backgroundModifier = { Modifier.layerBackdrop(sheetSurfaceBackdrop) },
+        bodyModifier = { Modifier.onGloballyPositioned { bodyCoordinates = it }.layerBackdrop(sheetSceneBackdrop) },
+        content = content,
     )
+}
+
+/** 顶部圆角、底部直角的雾光描边：抬高尺寸容纳下缘 bevel，向上滚动露出的延伸段不描边（同官方实现）。 */
+private fun Modifier.glassSheetEdgeStroke(shape: GlassShape, stroke: EdgeStroke?, isOverscroll: Boolean): Modifier = if (isOverscroll || stroke == null) { this } else {
+    drawWithCache {
+        val extraBottomPx = (stroke.width + stroke.bevel).toPx() + 1f
+        val strokeSize = Size(size.width, size.height + extraBottomPx)
+        val strokeDrawScope = CanvasDrawScope()
+        onDrawWithContent {
+            drawContent()
+            clipRect {
+                drawIntoCanvas { canvas -> strokeDrawScope.draw(density = this, layoutDirection = layoutDirection, canvas = canvas, size = strokeSize) { drawEdgeStroke(shape = shape, stroke = stroke) } }
+            }
+        }
+    }
 }

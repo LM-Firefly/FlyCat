@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -54,9 +55,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -72,6 +78,7 @@ import top.yukonga.miuix.kmp.glass.glass
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val SegmentedTabTextAnimationDurationMillis = 220
@@ -101,7 +108,11 @@ private fun rememberSegmentedTabStyle(): SegmentedTabStyle {
 }
 
 @Composable
-fun AppSegmentedTabRow(tabs: List<String>, selectedTabIndex: Int, onTabSelected: (Int) -> Unit, modifier: Modifier = Modifier, tabHeight: Dp = 40.dp) {
+fun AppSegmentedTabRow(tabs: List<String>, selectedTabIndex: Int, onTabSelected: (Int) -> Unit, modifier: Modifier = Modifier, tabHeight: Dp = 40.dp, pageFraction: (() -> Float)? = null) {
+    if (pageFraction != null) {
+        ContinuousSegmentedTabRow(tabs = tabs, selectedTabIndex = selectedTabIndex, onTabSelected = onTabSelected, pageFraction = pageFraction, modifier = modifier, tabHeight = tabHeight)
+        return
+    }
     val style = rememberSegmentedTabStyle()
     GlassSegmentedTabRow(
         tabs = tabs,
@@ -117,6 +128,48 @@ fun AppSegmentedTabRow(tabs: List<String>, selectedTabIndex: Int, onTabSelected:
         contentColor = style.unselectedTextColor,
         modifier = modifier,
     )
+}
+
+/**
+ * 跟手分段标签：官方 [GlassSegmentedTabRow] 的指示胶囊只按索引弹簧跳动，无法跟随 Pager 的连续位移；此实现按 [pageFraction]（如 `currentPage + currentPageOffsetFraction`）直接定位胶囊，供左右滑动切换的场景使用。
+ * 文本色随距离连续过渡，字号仍按 [selectedTabIndex] 两档切换（与官方行为一致）。
+ */
+@Composable
+private fun ContinuousSegmentedTabRow(tabs: List<String>, selectedTabIndex: Int, onTabSelected: (Int) -> Unit, pageFraction: () -> Float, modifier: Modifier = Modifier, tabHeight: Dp = 40.dp) {
+    if (tabs.isEmpty()) return
+    val style = rememberSegmentedTabStyle()
+    val shape = GlassSegmentedTabRowDefaults.shape(tabHeight)
+    val indicatorShape = GlassSegmentedTabRowDefaults.shape(tabHeight - GlassSegmentedTabRowDefaults.TrackPadding * 2)
+    val selectedTextStyle = MiuixTheme.textStyles.subtitle
+    val unselectedTextStyle = MiuixTheme.textStyles.body2
+    val clampedSelectedIndex = selectedTabIndex.coerceIn(0, tabs.lastIndex)
+    val fraction = pageFraction().coerceIn(0f, tabs.lastIndex.toFloat())
+    Box(
+        modifier = modifier.fillMaxWidth().height(tabHeight).clip(shape).then(
+            if (style.surfaceAlpha > 0f && isRuntimeShaderSupported()) {
+                Modifier.glass(backdrop = style.backdrop, shape = shape, style = GlassDefaults.Style, material = GlassSegmentedTabRowDefaults.material(), stroke = GlassSegmentedTabRowDefaults.stroke(), shading = false)
+            } else { Modifier.background(style.trackColor) },
+        ).padding(GlassSegmentedTabRowDefaults.TrackPadding),
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val gap = GlassSegmentedTabRowDefaults.TabGap
+            val slot = ((maxWidth - gap * (tabs.size - 1)) / tabs.size).coerceAtLeast(0.dp)
+            Box(modifier = Modifier.offset(x = (slot + gap) * fraction).width(slot).fillMaxHeight().clip(indicatorShape).background(style.selectedPillColor))
+            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEachIndexed { index, tab ->
+                    val selection = (1f - abs(fraction - index)).coerceIn(0f, 1f)
+                    val textColor = lerp(style.unselectedTextColor, style.selectedTextColor, selection)
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight().clip(indicatorShape).semantics {
+                            role = Role.Tab
+                            selected = index == clampedSelectedIndex
+                        }.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTabSelected(index) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(text = tab, style = if (index == clampedSelectedIndex) selectedTextStyle else unselectedTextStyle, color = textColor, maxLines = 1) }
+                }
+            }
+        }
+    }
 }
 
 /** 可横滑的图标标签页；官方滚动标签不提供图标插槽，因此保留此实现。 */

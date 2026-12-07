@@ -33,15 +33,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,6 +73,7 @@ import com.github.lmfirefly.flycat.presentation.component.GlassScaffold
 import com.github.lmfirefly.flycat.presentation.component.GlassTopAction
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionAnchorIcon
 import com.github.lmfirefly.flycat.presentation.component.GlassTopActionPill
+import com.github.lmfirefly.flycat.presentation.component.NoOpNestedScrollConnection
 import com.github.lmfirefly.flycat.presentation.component.layout.ScreenLazyColumn
 import com.github.lmfirefly.flycat.presentation.component.layout.rememberStandalonePageMainPadding
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
@@ -121,7 +125,7 @@ private fun ConnectionSort.getDisplayName(): String = when (this) {
 fun ConnectionScreen(navigator: Navigator) {
     val viewModel = koinViewModel<ConnectionViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val filteredConnections by viewModel.filteredConnections.collectAsStateWithLifecycle()
+    val connectionLists by viewModel.filteredConnectionsByTab.collectAsStateWithLifecycle()
     val proxyGroups by koinInject<ProxyGroupRepository>().proxyGroups.collectAsStateWithLifecycle()
     val groupIcons = remember(proxyGroups) { proxyGroups.mapNotNull { group -> group.icon?.trim()?.takeIf { it.isNotEmpty() }?.let { group.name to it } }.toMap() }
     val scope = rememberCoroutineScope()
@@ -133,23 +137,15 @@ fun ConnectionScreen(navigator: Navigator) {
     var selectedConnection by remember { mutableStateOf<com.github.lmfirefly.flycat.core.model.ConnectionInfo?>(null) }
     var showDetailSheet by remember { mutableStateOf(false) }
     val tabs = listOf(FlyTxt.Connection.Tab.Active, FlyTxt.Connection.Tab.Closed)
-    var selectedTabIndex by rememberSaveable(state.selectedTab) {
-        mutableIntStateOf(
-            when (state.selectedTab) {
-                ConnectionTab.ACTIVE -> 0
-                ConnectionTab.CLOSED -> 1
-            }
-        )
-    }
+    val initialTabIndex = if (state.selectedTab == ConnectionTab.CLOSED) 1 else 0
+    val pagerState = rememberPagerState(initialPage = initialTabIndex) { tabs.size }
     val emptyStateText = when {
         state.isLoading -> FlyTxt.Connection.Loading
         state.searchQuery.isNotEmpty() -> FlyTxt.Connection.NoResults
         else -> FlyTxt.Connection.Empty
     }
-    LaunchedEffect(selectedTabIndex) {
-        val tab = if (selectedTabIndex == 0) ConnectionTab.ACTIVE else ConnectionTab.CLOSED
-        viewModel.setTab(tab)
-    }
+    // 翻页落定后才回写选中标签；详情面板等"当前标签"语义随 currentPage 更新。
+    LaunchedEffect(pagerState) { snapshotFlow { pagerState.currentPage }.collect { page -> viewModel.setTab(if (page == 0) ConnectionTab.ACTIVE else ConnectionTab.CLOSED) } }
     LaunchedEffect(searchState, viewModel) { snapshotFlow { searchState.text.toString() }.collect(viewModel::setSearchQuery) }
     LaunchedEffect(state.searchQuery, searchState) {
         val query = state.searchQuery
@@ -248,8 +244,9 @@ fun ConnectionScreen(navigator: Navigator) {
                 bottomContent = {
                     AppSegmentedTabRow(
                         tabs = tabs,
-                        selectedTabIndex = selectedTabIndex,
-                        onTabSelected = { selectedTabIndex = it },
+                        selectedTabIndex = pagerState.currentPage,
+                        onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                        pageFraction = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                         modifier = Modifier.padding(top = spacing.space20, start = spacing.screenHorizontal, end = spacing.screenHorizontal),
                     )
                 },
@@ -291,46 +288,49 @@ fun ConnectionScreen(navigator: Navigator) {
                     )
                 }
             }
-            ScreenLazyColumn(
-                scrollBehavior = scrollBehavior,
-                innerPadding = innerPadding,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    start = spacing.screenHorizontal,
-                    end = spacing.screenHorizontal,
-                    bottom = mainLikePadding.calculateBottomPadding() + spacing.space12,
-                ),
-            ) {
-                if (filteredConnections.isEmpty()) {
-                    item {
-                        Box(modifier = Modifier.fillMaxWidth().padding(spacing.space32), contentAlignment = Alignment.Center) {
-                            Text(text = emptyStateText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            // 与 ScreenLazyColumn 同款：禁用 pager 拉伸过滚动，其嵌套滚动仲裁会吞掉页内列表的竖向滚动。
+            HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 0, overscrollEffect = null, pageNestedScrollConnection = NoOpNestedScrollConnection) { page ->
+                val tab = if (page == 0) ConnectionTab.ACTIVE else ConnectionTab.CLOSED
+                val connections = connectionLists[tab].orEmpty()
+                val listState = rememberSaveable(tab, saver = LazyListState.Saver) { LazyListState() }
+                ScreenLazyColumn(
+                    scrollBehavior = scrollBehavior,
+                    innerPadding = innerPadding,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = spacing.screenHorizontal, end = spacing.screenHorizontal, bottom = mainLikePadding.calculateBottomPadding() + spacing.space12),
+                    lazyListState = listState,
+                ) {
+                    if (connections.isEmpty()) {
+                        item {
+                            Box(modifier = Modifier.fillMaxWidth().padding(spacing.space32), contentAlignment = Alignment.Center) {
+                                Text(text = emptyStateText, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            }
                         }
-                    }
-                } else {
-                    items(items = filteredConnections, key = { it.connectionInfo.id }, contentType = { "connection" }) { connection ->
-                        ConnectionCard(
-                            item = connection,
-                            groupIcons = groupIcons,
-                            showCloseAction = state.selectedTab == ConnectionTab.ACTIVE,
-                            onClick = {
-                                val isSameConnection = selectedConnection?.id == connection.connectionInfo.id
-                                if (!isSameConnection || !showDetailSheet) {
-                                    selectedConnection = connection.connectionInfo
-                                    showDetailSheet = true
-                                }
-                            },
-                            onClose = {
-                                scope.launch {
-                                    val closed = viewModel.closeConnection(connection.connectionInfo.id)
-                                    if (closed && selectedConnection?.id == connection.connectionInfo.id) {
-                                        showDetailSheet = false
-                                        selectedConnection = null
+                    } else {
+                        items(items = connections, key = { it.connectionInfo.id }, contentType = { "connection" }) { connection ->
+                            ConnectionCard(
+                                item = connection,
+                                groupIcons = groupIcons,
+                                showCloseAction = tab == ConnectionTab.ACTIVE,
+                                onClick = {
+                                    val isSameConnection = selectedConnection?.id == connection.connectionInfo.id
+                                    if (!isSameConnection || !showDetailSheet) {
+                                        selectedConnection = connection.connectionInfo
+                                        showDetailSheet = true
                                     }
-                                }
-                            },
-                            modifier = Modifier.padding(vertical = spacing.space6),
-                        )
+                                },
+                                onClose = {
+                                    scope.launch {
+                                        val closed = viewModel.closeConnection(connection.connectionInfo.id)
+                                        if (closed && selectedConnection?.id == connection.connectionInfo.id) {
+                                            showDetailSheet = false
+                                            selectedConnection = null
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.padding(vertical = spacing.space6),
+                            )
+                        }
                     }
                 }
             }

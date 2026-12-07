@@ -623,13 +623,14 @@ internal fun ProxyTopBar(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val collapsedNavigationWidth = if (collapsedInBar) { (maxWidth - UiDp.dp24 - UiDp.dp24 - glassTopActionsWidth(topActions.size) - UiDp.dp8 - if (hasNavigationIcon) GlassTopActionDefaults.ContainerSize else 0.dp).coerceAtLeast(GlassTopActionDefaults.ContainerSize) } else { GlassTopActionDefaults.ContainerSize }
+        // 折叠行宽 = 屏宽 - 左右内边距 - 右侧动作胶囊 - 4dp 间隔；导航钮与面包屑都在行内，不能再重复扣减导航钮宽度。
+        val collapsedNavigationWidth = if (collapsedInBar) { (maxWidth - UiDp.dp24 - UiDp.dp24 - glassTopActionsWidth(topActions.size) - UiDp.dp4).coerceAtLeast(GlassTopActionDefaults.ContainerSize) } else { GlassTopActionDefaults.ContainerSize }
+        // 折叠时标题块内容为空，两档缩放只会让展开瞬间从 72% 放大出一段"生长"动画，因此不传 titleCollapsed，标题始终按原尺寸排版。
         val barTitleContent: (@Composable () -> Unit)? = if (collapsedInBar) { { } } else { titleContent }
         TopBar(
             title = title,
             titleContent = barTitleContent,
             scrollBehavior = scrollBehavior,
-            titleCollapsed = titleCollapsed,
             isContentScrolled = isContentScrolled,
             navigationIconPadding = UiDp.dp24,
             actionIconPadding = UiDp.dp24,
@@ -638,7 +639,8 @@ internal fun ProxyTopBar(
                     Row(modifier = Modifier.width(collapsedNavigationWidth), verticalAlignment = Alignment.CenterVertically) {
                         if (hasNavigationIcon) { Box(Modifier.size(GlassTopActionDefaults.ContainerSize)) { navigationButton() } }
                         if (rootTitleClick != null) {
-                            ProxyTitleBreadcrumb(rootLabel = titleRootLabel, onRootClick = rootTitleClick, segmentLabel = groupName, segmentIcon = groupIcon, onSegmentClick = onTitleGroupClick, collapsed = true, modifier = Modifier.weight(1f).padding(start = UiDp.dp8))
+                            // 折叠行两段都可点：根段回组列表，段名回列表顶部；段名按剩余宽度省略号截断（组名全量仍由下方链路条呈现）。
+                            ProxyTitleBreadcrumb(rootLabel = titleRootLabel, onRootClick = rootTitleClick, segmentLabel = groupName, segmentIcon = groupIcon, onSegmentClick = onTitleGroupClick, collapsed = true, modifier = Modifier.weight(1f).padding(start = UiDp.dp4))
                         }
                     }
                 } else { navigationButton() }
