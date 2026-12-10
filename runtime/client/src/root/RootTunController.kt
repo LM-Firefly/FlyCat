@@ -26,6 +26,7 @@ import android.content.Intent
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
 import com.github.lmfirefly.flycat.core.model.Provider
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
@@ -60,8 +61,8 @@ object RootTunController {
     }
 
     /**
-     * Receives root-pushed status over the AIDL channel and freshens the in-process
-     * [RootTunStatusFlow], replacing the old shared-MMKV polling.
+     * 通过 AIDL 通道接收 root 推送的状态，并刷新进程内的
+     * [RootTunStatusFlow]，取代原先的共享 MMKV 轮询。
      */
     private val stateObserver = object : IRootTunStateObserver.Stub() {
         override fun onStatusChanged(statusJson: String) {
@@ -97,7 +98,7 @@ object RootTunController {
 
     private fun createIntent(context: Context): Intent = binding.createIntent(context)
 
-    /** Forwards the main-process startup trace into the root process's single log file. */
+    /** 将主进程的启动跟踪信息转发进 root 进程的单一日志文件。 */
     private suspend fun flushStartupTrace(context: Context, lines: List<String>) {
         if (lines.isEmpty()) return
         val appContext = context.appContextOrSelf
@@ -172,8 +173,8 @@ object RootTunController {
                 trace += "ROOT_TUN controller: total=${System.currentTimeMillis() - startedAt}ms"
                 result
             } catch (error: Throwable) {
-                // fault barrier: post-start status sync spans binder/root process; any failure
-                // must roll the session back instead of leaving a half-started RootTun.
+                // 故障屏障：启动后的状态同步跨越 binder/root 进程；任何失败
+                // 都必须回滚本次会话，而不是留下半启动的 RootTun。
                 val rollbackResult = withContext(Dispatchers.IO) {
                     runCatching {
                         val resultJson = bind(context).stopRootTun()
@@ -275,6 +276,10 @@ object RootTunController {
 
     suspend fun queryConnectionsOverview(context: Context): ConnectionOverviewSnapshot = remoteCall(context) { service ->
         ConnectionSnapshotCodec.decodeOverview(service.queryConnectionsOverviewJson())
+    }
+
+    suspend fun drainClosedConnections(context: Context): List<ConnectionInfo> = remoteCall(context) { service ->
+        ConnectionSnapshotCodec.decodeConnectionList(service.drainClosedConnectionsJson())
     }
 
     suspend fun queryProxyGroupNames(

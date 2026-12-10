@@ -402,6 +402,7 @@ class GitHubUpdateManager(
         UpdateSource.Latest -> listOf("flycat-stable", "flycat-stable-extension", "flycat-stable-extension-standalone")
         UpdateSource.Prerelease -> listOf("flycat-pre", "flycat-pre-extension", "flycat-pre-extension-standalone")
         UpdateSource.Smart -> listOf("flycat-smart", "flycat-smart-extension", "flycat-smart-extension-standalone")
+        UpdateSource.Concord -> listOf("flycat-concord", "flycat-concord-extension")
     }
     private fun isSupportedReleaseAssetName(lowerName: String, allowedPrefixes: List<String>): Boolean {
         return allowedPrefixes.any { prefix ->

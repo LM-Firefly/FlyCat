@@ -1,0 +1,14 @@
+# Built-in eBPF listener template (cgroup data plane, local mode).
+# Enable this override in eBPF mode when the profile provides no `type: ebpf` listener.
+listeners+:
+  - name: ebpf-in
+    type: ebpf
+    mode: local
+    network:
+      - tcp
+      - udp
+    local:
+      data-plane: cgroup
+      dns-mode: hijack
+      ipv6: true
+      bypass-private-address: true

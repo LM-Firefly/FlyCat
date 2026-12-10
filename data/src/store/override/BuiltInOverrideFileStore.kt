@@ -22,13 +22,13 @@
 package com.github.lmfirefly.flycat.data.store
 
 import android.content.Context
-import com.github.lmfirefly.flycat.data.model.BuiltInOverrideCatalog
+import com.github.lmfirefly.flycat.core.model.override.BuiltInOverrideCatalog
 import timber.log.Timber
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
-/** Keeps materialized built-ins byte-for-byte aligned with the APK assets. */
+/** 使落地的内置 override 与 APK assets 逐字节对齐。 */
 class BuiltInOverrideFileStore(
     private val context: Context,
     private val overridesDir: File = File(context.filesDir, "overrides"),

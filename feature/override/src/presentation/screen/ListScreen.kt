@@ -36,11 +36,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -70,6 +74,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -139,7 +144,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 private val overrideConfigItemGap = Spacing().space12
 
 @Composable
-fun OverrideListScreen(onNavigateBack: () -> Unit, onOpenCodeEditor: (OverrideConfig) -> Unit) {
+fun OverrideListScreen(
+    onNavigateBack: (() -> Unit)? = null,
+    onOpenCodeEditor: (OverrideConfig) -> Unit,
+    tabRow: (@Composable () -> Unit)? = null,
+) {
     val viewModel: OverrideConfigViewModel = koinViewModel()
     val userConfigs by viewModel.userConfigs.collectAsStateWithLifecycle()
     val builtInConfigs by viewModel.builtInConfigs.collectAsStateWithLifecycle()
@@ -230,7 +239,9 @@ fun OverrideListScreen(onNavigateBack: () -> Unit, onOpenCodeEditor: (OverrideCo
                 title = FlyTxt.Override.Title,
                 scrollBehavior = scrollBehavior,
                 navigationIconPadding = 0.dp,
-                navigationIcon = { NavigationBackIcon(onNavigateBack = onNavigateBack) },
+                navigationIcon = {
+                    onNavigateBack?.let { back -> NavigationBackIcon(onNavigateBack = back) }
+                },
                 actions = {
                     GlassTopActionPill(
                         actions = listOf(
@@ -258,11 +269,9 @@ fun OverrideListScreen(onNavigateBack: () -> Unit, onOpenCodeEditor: (OverrideCo
         },
     ) { paddingValues ->
         val mainLikePadding = rememberStandalonePageMainPadding()
-        ScreenLazyColumn(
-            scrollBehavior = scrollBehavior,
-            innerPadding = combinePaddingValues(paddingValues, mainLikePadding),
-            lazyListState = listState,
-        ) {
+        val spacing = Spacing()
+        val scaffoldPadding = combinePaddingValues(paddingValues, mainLikePadding)
+        val listContent: LazyListScope.() -> Unit = {
             when {
                 userConfigs.isEmpty() && builtInConfigs.isEmpty() -> {
                     item(key = "override-empty", contentType = "override-empty") {
@@ -347,6 +356,35 @@ fun OverrideListScreen(onNavigateBack: () -> Unit, onOpenCodeEditor: (OverrideCo
                     }
                 }
             }
+        }
+
+        if (tabRow != null) {
+            Column(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = paddingValues.calculateTopPadding(), start = spacing.space16, end = spacing.space16),
+                ) { tabRow() }
+                ScreenLazyColumn(
+                    scrollBehavior = scrollBehavior,
+                    innerPadding = scaffoldPadding,
+                    contentPadding = PaddingValues(
+                        top = spacing.space8,
+                        bottom = scaffoldPadding.calculateBottomPadding(),
+                        start = scaffoldPadding.calculateStartPadding(LayoutDirection.Ltr),
+                        end = scaffoldPadding.calculateEndPadding(LayoutDirection.Ltr),
+                    ),
+                    lazyListState = listState,
+                    content = listContent,
+                )
+            }
+        } else {
+            ScreenLazyColumn(
+                scrollBehavior = scrollBehavior,
+                innerPadding = scaffoldPadding,
+                lazyListState = listState,
+                content = listContent,
+            )
         }
 
         CreateConfigDialog(

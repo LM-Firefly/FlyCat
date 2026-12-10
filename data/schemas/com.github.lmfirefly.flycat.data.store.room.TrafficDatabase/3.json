@@ -1,0 +1,213 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "d437cfc265b4dfaca9127542ff6c06bf",
+    "entities": [
+      {
+        "tableName": "usage_hour",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date_millis` INTEGER NOT NULL, `hour` INTEGER NOT NULL, `direct` INTEGER NOT NULL, `upload` INTEGER NOT NULL, `download` INTEGER NOT NULL, PRIMARY KEY(`date_millis`, `hour`, `direct`))",
+        "fields": [
+          {
+            "fieldPath": "dateMillis",
+            "columnName": "date_millis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hour",
+            "columnName": "hour",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "direct",
+            "columnName": "direct",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "upload",
+            "columnName": "upload",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "download",
+            "columnName": "download",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "date_millis",
+            "hour",
+            "direct"
+          ]
+        }
+      },
+      {
+        "tableName": "usage_record",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`date_millis` INTEGER NOT NULL, `app_key` TEXT NOT NULL, `domain` TEXT NOT NULL, `host` TEXT NOT NULL, `node` TEXT NOT NULL, `direct` INTEGER NOT NULL, `upload` INTEGER NOT NULL, `download` INTEGER NOT NULL, PRIMARY KEY(`date_millis`, `app_key`, `domain`, `host`, `node`, `direct`))",
+        "fields": [
+          {
+            "fieldPath": "dateMillis",
+            "columnName": "date_millis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appKey",
+            "columnName": "app_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "domain",
+            "columnName": "domain",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "host",
+            "columnName": "host",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "node",
+            "columnName": "node",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "direct",
+            "columnName": "direct",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "upload",
+            "columnName": "upload",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "download",
+            "columnName": "download",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "date_millis",
+            "app_key",
+            "domain",
+            "host",
+            "node",
+            "direct"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_usage_record_app_key_date_millis",
+            "unique": false,
+            "columnNames": [
+              "app_key",
+              "date_millis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_usage_record_app_key_date_millis` ON `${TABLE_NAME}` (`app_key`, `date_millis`)"
+          },
+          {
+            "name": "index_usage_record_domain_date_millis",
+            "unique": false,
+            "columnNames": [
+              "domain",
+              "date_millis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_usage_record_domain_date_millis` ON `${TABLE_NAME}` (`domain`, `date_millis`)"
+          },
+          {
+            "name": "index_usage_record_node_date_millis",
+            "unique": false,
+            "columnNames": [
+              "node",
+              "date_millis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_usage_record_node_date_millis` ON `${TABLE_NAME}` (`node`, `date_millis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "app_identity",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`app_key` TEXT NOT NULL, `package_name` TEXT, `app_name` TEXT NOT NULL, `last_active_at` INTEGER NOT NULL, PRIMARY KEY(`app_key`))",
+        "fields": [
+          {
+            "fieldPath": "appKey",
+            "columnName": "app_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "packageName",
+            "columnName": "package_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "appName",
+            "columnName": "app_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastActiveAt",
+            "columnName": "last_active_at",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "app_key"
+          ]
+        }
+      },
+      {
+        "tableName": "usage_mark",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`name` TEXT NOT NULL, `value` INTEGER NOT NULL, PRIMARY KEY(`name`))",
+        "fields": [
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "name"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd437cfc265b4dfaca9127542ff6c06bf')"
+    ]
+  }
+}

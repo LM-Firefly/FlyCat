@@ -200,8 +200,13 @@ class App : Application() {
     /** 阶段 4：在后台范围调度延迟任务（geo 资产、自定义路由默认值、壁纸本地副本、流量采集、代理预热、配置自动更新、首次打开初始化），预热链结束后再恢复 Wi-Fi 自动化并执行代理自动启动。 */
     private fun scheduleDeferredStartupTasks(koin: Koin) {
         val featureStore: FeatureStore = koin.get()
+        val networkSettingsReader = koin.get<NetworkSettingsReader>()
         StartupTaskCoordinator.startWarmup(startupScope) {
-            withContext(Dispatchers.IO) { safeRun("App", "Prepare geo assets") { ensureGeoAssetsPrepared() } }
+            // 透传（disable-all-override）配置自带路由策略；内置 geo 解压
+            // 只有在 override 再次生效后才有意义。
+            if (!networkSettingsReader.disableAllOverride.value) {
+                withContext(Dispatchers.IO) { safeRun("App", "Prepare geo assets") { ensureGeoAssetsPrepared() } }
+            }
             safeRun("App", "Bootstrap custom routing defaults") { koin.get<CustomRoutingInitializer>().ensureDefaultContent() }
             safeRun("App", "Ensure Moe wallpaper local copy") { ensureMoeWallpaperLocalCopy(koin.get()) }
             safeRun("App", "Init traffic collector") { koin.get<AppTrafficStatisticsCollector>() }
@@ -216,7 +221,7 @@ class App : Application() {
                 }
             }
         }
-        val networkSettingsStorage = koin.get<NetworkSettingsReader>()
+        val networkSettingsStorage = networkSettingsReader
         // 使用 applicationScope 以便自动启动能够在 startupScope 被取消后存活（例如 onTrimMemory）。
         val applicationScope = koin.get<CoroutineScope>(named(APPLICATION_SCOPE_NAME))
         applicationScope.launch {

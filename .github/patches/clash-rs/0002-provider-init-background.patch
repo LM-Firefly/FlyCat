@@ -1,0 +1,134 @@
+diff --git a/clash-lib/src/app/outbound/manager.rs b/clash-lib/src/app/outbound/manager.rs
+index 8c54b97..4c99cc1 100644
+--- a/clash-lib/src/app/outbound/manager.rs
++++ b/clash-lib/src/app/outbound/manager.rs
+@@ -724,8 +724,23 @@ async fn initialize_providers(providers: Vec<ArcProxyProvider>) {
+     let mut failed = vec![];
+     let mut loaded = false;
+     for p in providers {
+-        let name = p.name();
++        let name = p.name().to_owned();
+         info!("initializing provider {}", name);
++        // Without a local copy the download must not block the caller: the
++        // fetcher keeps loading in the background and updates the provider
++        // once it succeeds.
++        if p.needs_network_load() {
++            tokio::spawn(async move {
++                match p.initialize().await {
++                    Ok(()) => info!("initialized provider {}", name),
++                    Err(err) => error!(
++                        "failed to initialize proxy provider {}: {}",
++                        name, err
++                    ),
++                }
++            });
++            continue;
++        }
+         match p.initialize().await {
+             Ok(()) => {
+                 info!("initialized provider {}", name);
+@@ -1326,6 +1341,56 @@ mod tests {
+             .await;
+     }
+ 
++    /// A provider that would download on `initialize` must not hold up its
++    /// caller: the fetcher keeps loading in the background.
++    #[tokio::test]
++    async fn a_download_is_not_waited_for_at_startup() -> anyhow::Result<()> {
++        use crate::app::remote_content_manager::providers::{
++            ProviderVehicle, ProviderVehicleType,
++        };
++
++        struct PendingVehicle;
++
++        #[async_trait::async_trait]
++        impl ProviderVehicle for PendingVehicle {
++            async fn read(&self) -> std::io::Result<Vec<u8>> {
++                std::future::pending().await
++            }
++
++            fn path(&self) -> &str {
++                "/nonexistent/provider-cache.yaml"
++            }
++
++            fn typ(&self) -> ProviderVehicleType {
++                ProviderVehicleType::Http
++            }
++        }
++
++        let hc = HealthCheck::new(
++            vec![],
++            "http://localhost".into(),
++            0,
++            true,
++            ProxyHealth::for_test(Arc::new(MockClashResolver::new())),
++        );
++        let provider: ArcProxyProvider = Arc::new(ProxySetProvider::new(
++            "pending".into(),
++            Duration::from_secs(3600),
++            Arc::new(PendingVehicle),
++            hc,
++            None,
++            None,
++            Default::default(),
++        ));
++        tokio::time::timeout(
++            Duration::from_secs(1),
++            initialize_providers(vec![provider]),
++        )
++        .await
++        .map_err(|_| anyhow::anyhow!("initialization waited for the download"))?;
++        Ok(())
++    }
++
+     #[tokio::test]
+     async fn provider_health_check_honors_enable() -> anyhow::Result<()> {
+         use anyhow::Context;
+diff --git a/clash-lib/src/app/remote_content_manager/providers/fetcher.rs b/clash-lib/src/app/remote_content_manager/providers/fetcher.rs
+index 3826958..9bc7e09 100644
+--- a/clash-lib/src/app/remote_content_manager/providers/fetcher.rs
++++ b/clash-lib/src/app/remote_content_manager/providers/fetcher.rs
+@@ -230,6 +230,12 @@ where
+         self.vehicle.typ()
+     }
+ 
++    /// Whether `initial()` finds a local copy, so it reads that instead of
++    /// downloading.
++    pub fn has_cache(&self) -> bool {
++        metadata(self.vehicle.path()).is_ok()
++    }
++
+     pub async fn updated_at(&self) -> DateTime<Utc> {
+         self.state.inner.read().await.updated_at.into()
+     }
+diff --git a/clash-lib/src/app/remote_content_manager/providers/proxy_provider/mod.rs b/clash-lib/src/app/remote_content_manager/providers/proxy_provider/mod.rs
+index 5d46820..a448596 100644
+--- a/clash-lib/src/app/remote_content_manager/providers/proxy_provider/mod.rs
++++ b/clash-lib/src/app/remote_content_manager/providers/proxy_provider/mod.rs
+@@ -24,4 +24,10 @@ pub trait ProxyProvider: Provider {
+     fn healthcheck_url(&self) -> Option<&str> {
+         None
+     }
++    /// Whether `initialize` would download over the network because no local
++    /// copy exists. Startup must not wait for that download: such a provider
++    /// is initialized in a background task instead.
++    fn needs_network_load(&self) -> bool {
++        false
++    }
+ }
+diff --git a/clash-lib/src/app/remote_content_manager/providers/proxy_provider/proxy_set_provider.rs b/clash-lib/src/app/remote_content_manager/providers/proxy_provider/proxy_set_provider.rs
+index d5de550..82d49f3 100644
+--- a/clash-lib/src/app/remote_content_manager/providers/proxy_provider/proxy_set_provider.rs
++++ b/clash-lib/src/app/remote_content_manager/providers/proxy_provider/proxy_set_provider.rs
+@@ -249,6 +249,11 @@ impl ProxyProvider for ProxySetProvider {
+     fn healthcheck_url(&self) -> Option<&str> {
+         Some(self.hc.url())
+     }
++
++    fn needs_network_load(&self) -> bool {
++        self.fetcher.vehicle_type() == ProviderVehicleType::Http
++            && !self.fetcher.has_cache()
++    }
+ }
+ 
+ #[cfg(test)]

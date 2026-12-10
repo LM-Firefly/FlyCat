@@ -20,7 +20,7 @@ object SelectionDao {
     ) {
         val uuid = profileUUID ?: return
         if (!patched) {
-            removePinned(uuid, proxyGroup)
+            // patch 失败时内核仍是旧状态：保留记忆，等下次启动/恢复再试，避免瞬时失败抹掉 pin。
             return
         }
         if (!supportsPinnedSelection) {
@@ -160,18 +160,18 @@ internal object SelectionRestoreExecutor {
         val selectorGroups = runtimeGroups.associateBy { it.name }
         selections.forEach { selection ->
             val group = selectorGroups[selection.proxy] ?: run {
-                removeSelection(profileUuid, selection, tag, "group missing")
+                keepSelection(profileUuid, selection, tag, "group missing")
                 return@forEach
             }
             if (group.type != Proxy.Type.Selector) {
-                removeSelection(profileUuid, selection, tag, "group not selector")
+                keepSelection(profileUuid, selection, tag, "group not selector")
                 return@forEach
             }
 
             val currentNodes = group.proxies.mapNotNull { proxy -> proxy.name.trim().takeIf { it.isNotEmpty() } }
             val targetNode = selection.selected.trim()
             if (targetNode.isEmpty() || targetNode !in currentNodes) {
-                removeSelection(profileUuid, selection, tag, "node missing")
+                keepSelection(profileUuid, selection, tag, "node missing")
                 return@forEach
             }
 
@@ -184,18 +184,18 @@ internal object SelectionRestoreExecutor {
 
         pins.forEach { (groupName, pinnedNode) ->
             val group = selectorGroups[groupName] ?: run {
-                removePinned(profileUuid, groupName, pinnedNode, tag, "group missing")
+                keepPinned(profileUuid, groupName, pinnedNode, tag, "group missing")
                 return@forEach
             }
             if (!group.type.supportsPinnedSelection()) {
-                removePinned(profileUuid, groupName, pinnedNode, tag, "group does not support pin")
+                keepPinned(profileUuid, groupName, pinnedNode, tag, "group does not support pin")
                 return@forEach
             }
             val currentNodes = group.proxies
                 .mapNotNull { proxy -> proxy.name.trim().takeIf { it.isNotEmpty() } }
             val targetNode = pinnedNode.trim()
             if (targetNode.isEmpty() || targetNode !in currentNodes) {
-                removePinned(profileUuid, groupName, pinnedNode, tag, "node missing")
+                keepPinned(profileUuid, groupName, pinnedNode, tag, "node missing")
                 return@forEach
             }
             if (!patchForceSelectorWithRetry(groupName, targetNode)) {
@@ -228,27 +228,26 @@ internal object SelectionRestoreExecutor {
         return false
     }
 
-    private fun removeSelection(
+    /** 恢复期遇到组/节点暂缺（内核刚启动、provider 尚未就绪）时只记日志、不删除记忆：删除是不可逆的，而下次启动时数据完整就能正常恢复。 */
+    private fun keepSelection(
         profileUuid: UUID,
         selection: Selection,
         tag: String,
         reason: String,
     ) {
         Log.w(
-            "$tag remove invalid selector memory: profile=$profileUuid group=${selection.proxy} " +
+            "$tag keep selector memory: profile=$profileUuid group=${selection.proxy} " +
                 "node=${selection.selected} reason=$reason"
         )
-        SelectionDao.remove(profileUuid, selection.proxy)
     }
 
-    private fun removePinned(profileUuid: UUID, group: String, node: String, tag: String, reason: String) {
+    private fun keepPinned(profileUuid: UUID, group: String, node: String, tag: String, reason: String) {
         Log.w(
-            "$tag remove invalid pin memory: profile=$profileUuid group=$group node=$node reason=$reason",
+            "$tag keep pin memory: profile=$profileUuid group=$group node=$node reason=$reason",
         )
-        SelectionDao.removePinned(profileUuid, group)
     }
 
     private fun String.supportsPinnedSelection(): Boolean {
-        return this == Proxy.Type.URLTest || this == Proxy.Type.Fallback
+        return this in Proxy.Type.pinnable
     }
 }

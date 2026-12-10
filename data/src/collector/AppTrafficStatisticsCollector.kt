@@ -37,9 +37,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -108,7 +111,7 @@ class AppTrafficStatisticsCollector(
         }
     }
 
-    /** Lightweight total tracker — no snapshot dependency. Close events handle attribution. */
+    /** 轻量级总量跟踪器——不依赖快照。关闭事件负责归因。 */
     private suspend fun trackTrafficTotals(totalTraffic: TrafficData) {
         val timestamp = System.currentTimeMillis()
         // 快速路径1：如果总数未变、没有待处理的桶，且尚未到刷写基线的时间，则跳过所有操作。
@@ -173,13 +176,21 @@ class AppTrafficStatisticsCollector(
             if (uploadDelta <= 0L && downloadDelta <= 0L) return
             val hint = AppIdentityHint.from(closed.metadata)
             val routeKey = resolveRouteKey(closed)
-            val bucketKey = buildTrafficBucketKey(hint, routeKey)
+            // 没有 host 的连接（纯 IP）回退到目标 IP，保证域名维度仍能覆盖这段流量。
+            val host = closed.metadata["host"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                .ifBlank { closed.metadata["destinationIP"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty() }
+            val domain = DomainNames.registrable(host)
+            val direct = closed.chains.any { it.equals(DIRECT_ROUTE_KEY, ignoreCase = true) }
+            val bucketKey = buildTrafficBucketKey(hint, routeKey, host, direct)
             val existing = pendingBuckets[bucketKey]
             if (existing == null) {
                 pendingBuckets[bucketKey] = PendingTrafficBucket(
                     identityHint = hint,
                     routeKey = routeKey,
                     routeLabel = resolveRouteLabel(closed, routeKey),
+                    domain = domain,
+                    host = host,
+                    direct = direct,
                     uploadDelta = uploadDelta,
                     downloadDelta = downloadDelta,
                 )
@@ -239,21 +250,25 @@ class AppTrafficStatisticsCollector(
                     downloadDelta = bucket.downloadDelta,
                     routeKey = bucket.routeKey,
                     routeLabel = bucket.routeLabel,
+                    domain = bucket.domain.takeIf(String::isNotBlank),
+                    host = bucket.host.takeIf(String::isNotBlank),
+                    direct = bucket.direct,
                 )
             }
         }
         if (batch.isEmpty()) return
-        trafficStatisticsStore.recordAppTrafficBatch(timestamp = timestamp, records = batch)
+        trafficStatisticsStore.recordTrafficUsageBatch(timestamp = timestamp, records = batch)
     }
 
-    private fun buildTrafficBucketKey(identityHint: AppIdentityHint, routeKey: String?): String {
+    private fun buildTrafficBucketKey(identityHint: AppIdentityHint, routeKey: String?, host: String, direct: Boolean): String {
         val baseKey = when {
             identityHint.packageName.isNotBlank() -> "pkg:${identityHint.packageName}"
             identityHint.uid != null && identityHint.uid > 0 -> "uid:${identityHint.uid}"
             identityHint.processName.isNotBlank() -> "process:${identityHint.processName}"
             else -> TrafficStatisticsBuckets.UNKNOWN_APP_KEY
         }
-        return if (routeKey.isNullOrBlank()) baseKey else "$baseKey::$routeKey"
+        val routePart = if (routeKey.isNullOrBlank()) "" else "::$routeKey"
+        return "$baseKey$routePart::$host::$direct"
     }
 
     private fun resolveRouteKey(connection: ConnectionInfo): String = connection.chains.lastOrNull()?.takeIf(String::isNotBlank)
@@ -268,12 +283,12 @@ class AppTrafficStatisticsCollector(
         ?: TrafficStatisticsBuckets.UNATTRIBUTED_ROUTE_NAME
 
     override fun stop() {
-        // Cancel producers first so no new mutex.withLock { ... } blocks are entered.
+        // 先取消生产者，使不再进入新的 mutex.withLock { ... } 块。
         monitoringJob?.cancel()
         monitoringJob = null
         collectionJob?.cancel()
         collectionJob = null
-        // Drain whatever is available without blocking — if the mutex is held by a concurrent persist, the remaining deltas are acceptable to lose at shutdown.
+        // 不阻塞地排空现有内容——若互斥锁被并发的持久化持有，关停时丢失剩余增量是可接受的。
         val drainedBuckets = if (mutex.tryLock()) {
             try { drainPendingBucketsLocked() } finally { mutex.unlock() }
         } else { emptyList() }
@@ -306,6 +321,9 @@ class AppTrafficStatisticsCollector(
         val identityHint: AppIdentityHint,
         val routeKey: String,
         val routeLabel: String,
+        val domain: String,
+        val host: String,
+        val direct: Boolean,
         val uploadDelta: Long,
         val downloadDelta: Long,
     )
@@ -315,5 +333,6 @@ class AppTrafficStatisticsCollector(
         private const val NO_BASELINE = -1L
         private const val PERSIST_INTERVAL_MS = 10_000L
         private const val TOTAL_TRACKER_THROTTLE_MS = 5_000L
+        private const val DIRECT_ROUTE_KEY = "DIRECT"
     }
 }

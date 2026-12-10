@@ -21,6 +21,7 @@
 
 package com.github.lmfirefly.flycat.core.util
 
+import com.github.lmfirefly.flycat.core.Global
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -32,14 +33,13 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
-import org.snakeyaml.engine.v2.api.Dump
-import org.snakeyaml.engine.v2.api.DumpSettings
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
-import org.snakeyaml.engine.v2.common.FlowStyle
-import org.snakeyaml.engine.v2.common.ScalarStyle
 
 object YamlCodec {
+    init {
+        // Release 构建会对 payload 做 XZ 压缩；loadCompilerLibrary 会先解压它。
+        NativeLibraryLoader.loadCompilerLibrary(Global.application)
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -47,36 +47,36 @@ object YamlCodec {
         prettyPrint = true
     }
 
-    private val loader = Load(LoadSettings.builder().build())
-    private val dumper = Dump(DumpSettings.builder().setDefaultFlowStyle(FlowStyle.BLOCK).setDefaultScalarStyle(ScalarStyle.PLAIN).setIndent(2).setWidth(160).build())
+    /** 与编译器相同的 Go 解析器。JSON 是交换格式。 */
+    private external fun nativeConvert(input: String, marshal: Boolean, profile: Boolean = false): String
 
-    fun <T> encode(serializer: KSerializer<T>, value: T): String {
-        val element = json.encodeToJsonElement(serializer, value)
-        val tree = toYamlNode(element)
-        return dumpValue(tree)
-    }
+    fun <T> encode(serializer: KSerializer<T>, value: T): String =
+        fromJson(json.encodeToString(serializer, value))
 
-    fun <T> decode(serializer: KSerializer<T>, content: String): T {
-        val loaded = loadValue(content)
-        val element = toJsonElement(loaded)
-        return json.decodeFromJsonElement(serializer, element)
-    }
+    fun <T> decode(serializer: KSerializer<T>, content: String): T =
+        json.decodeFromString(serializer, nativeConvert(content, marshal = false))
 
-    fun dumpMap(value: Map<String, Any?>): String = dumpValue(value)
+    fun <T> decodeProfile(serializer: KSerializer<T>, content: String): T =
+        json.decodeFromString(serializer, nativeConvert(content, marshal = false, profile = true))
+
+    fun fromJson(json: String): String = nativeConvert(json, marshal = true)
+
+    fun dumpMap(value: Map<String, Any?>): String = fromJson(toJsonElement(value).toString())
 
     @Suppress("UNCHECKED_CAST")
-    fun loadMap(content: String): Map<String, Any?> {
-        val loaded = loadValue(content)
-        return loaded as? Map<String, Any?> ?: emptyMap()
+    fun loadMap(content: String, profile: Boolean = false): Map<String, Any?> {
+        if (content.isBlank()) return emptyMap()
+        val loaded = loadValue(content, profile)
+        require(loaded is Map<*, *>) { "YAML document root must be a map" }
+        return loaded as Map<String, Any?>
     }
 
-    fun dumpValue(value: Any?): String = dumper.dumpToString(normalizeYamlValue(value))
-
-    fun loadValue(content: String): Any? = normalizeYamlValue(loader.loadFromString(content))
+    fun loadValue(content: String, profile: Boolean = false): Any? =
+        toYamlNode(json.parseToJsonElement(nativeConvert(content, marshal = false, profile = profile)))
 
     fun validate(content: String) {
         if (content.isBlank()) return
-        loader.loadFromString(content)
+        nativeConvert(content, marshal = false)
     }
 
     private fun toYamlNode(element: JsonElement): Any? = when (element) {
@@ -111,18 +111,5 @@ object YamlCodec {
         is Double -> JsonPrimitive(value)
         is Number -> JsonPrimitive(value.toDouble())
         else -> JsonPrimitive(value.toString())
-    }
-
-    private fun normalizeYamlValue(value: Any?): Any? = when (value) {
-        null -> null
-        is Map<*, *> ->
-            LinkedHashMap<String, Any?>().apply {
-                value.forEach { (key, childValue) ->
-                    put(key.toString(), normalizeYamlValue(childValue))
-                }
-            }
-        is Iterable<*> -> value.map(::normalizeYamlValue)
-        is Array<*> -> value.map(::normalizeYamlValue)
-        else -> value
     }
 }

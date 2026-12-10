@@ -23,8 +23,8 @@ package com.github.lmfirefly.flycat.data.store
 
 import android.content.Context
 import com.github.lmfirefly.flycat.core.contract.OverrideConfigRepository
-import com.github.lmfirefly.flycat.data.model.BuiltInOverrideCatalog
-import com.github.lmfirefly.flycat.data.model.BuiltInOverrideDefinition
+import com.github.lmfirefly.flycat.core.model.override.BuiltInOverrideCatalog
+import com.github.lmfirefly.flycat.core.model.override.BuiltInOverrideDefinition
 import com.github.lmfirefly.flycat.core.model.override.MetadataIndex
 import com.github.lmfirefly.flycat.core.model.override.OverrideConfig
 import com.github.lmfirefly.flycat.core.model.override.OverrideContentType
@@ -46,11 +46,10 @@ class OverrideConfigStore(
     private val bindingProvider: ProfileBindingProvider,
 ) : OverrideConfigRepository {
     companion object {
-        const val INTERNAL_RUNTIME_PREFIX = "__runtime__"
-        fun isInternalRuntimeConfig(id: String): Boolean = id.startsWith(INTERNAL_RUNTIME_PREFIX)
+        fun isInternalRuntimeConfig(id: String): Boolean = OverrideInternalConstants.isInternalRuntimeConfig(id)
     }
     private val configsDir: File get() = metadataIndexStore.getConfigsDirectory()
-    private val configExtensions = setOf("yaml", "yml", "js")
+    private val configExtensions = OverrideContentType.knownExtensions
     private val cleanupExtensions = configExtensions
     private val configsFlow = MutableStateFlow<List<OverrideConfig>>(emptyList())
     private val builtInFiles = BuiltInOverrideFileStore(context)

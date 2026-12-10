@@ -24,6 +24,10 @@ package com.github.lmfirefly.flycat.runtime.service.root
 import android.content.Intent
 import android.os.IBinder
 import com.github.lmfirefly.flycat.core.Global
+import com.github.lmfirefly.flycat.core.kernel.CoreProcess
+import com.github.lmfirefly.flycat.core.kernel.RootDaemonProbe
+import com.github.lmfirefly.flycat.core.kernel.RootDaemonState
+import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroupPayload
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimePhase
@@ -156,7 +160,10 @@ class RootTunRootService : RootService() {
 
         override fun queryConnectionsJson(): String = runtime.queryConnectionsRawJson()
 
-        override fun queryConnectionsOverviewJson(): String = runtime.queryConnectionsOverviewRawJson()
+    override fun queryConnectionsOverviewJson(): String = runtime.queryConnectionsOverviewRawJson()
+
+    override fun drainClosedConnectionsJson(): String =
+        ConnectionSnapshotCodec.encodeConnectionList(runtime.drainClosedConnections())
 
         override fun queryAllProxyGroupsJson(excludeNotSelectable: Boolean): String = binderTimed {
             // 以与原生端一致的分隔符布局重编码（结果经过滤/映射，非字节透传），免去几百 KB 的 kotlinx JSON 重序列化；对端 ProxyGroupPayload.decodeGroups 自带 JSON 回退。
@@ -243,6 +250,24 @@ class RootTunRootService : RootService() {
         runtimeHost = RootTunRuntimeHost(this, RootTunStatePublisher(stateStore))
         startupLogStore.append("ROOT_TUN root-service: onCreate")
         runtime = SessionRuntime(host = runtimeHost, transport = RootTunTransport())
+        val rootDaemonState = RootDaemonState(MMKV.mmkvWithID("root_tun_state", MMKV.MULTI_PROCESS_MODE))
+        val rootDaemonProbe = RootDaemonProbe(rootDaemonState)
+        val reconnected = runCatching {
+            CoreProcess.reconnectRoot(
+                this,
+                rootDaemonState,
+                rootDaemonProbe,
+                requirePassthrough = ServiceStore().disableAllOverride,
+            )
+        }.getOrNull()
+        if (reconnected != null) {
+            startupLogStore.append("ROOT_TUN root-service: reattached daemon mode=$reconnected")
+            val record = rootDaemonState.load()
+            runtime.adoptRunningRoot(
+                launchedAt = record?.launchedAt?.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                passthrough = record?.passthrough == true,
+            )
+        }
     }
 
     override fun onBind(intent: Intent): IBinder = binder
@@ -283,7 +308,8 @@ class RootTunRootService : RootService() {
     private fun encodeTimeoutResult(): String = encodeResult(RuntimeOperationResult(success = false, error = "Binder call timed out after ${BINDER_CALL_TIMEOUT_MS}ms"))
 
     /**
-     * Wraps a suspend call with [BINDER_CALL_TIMEOUT_MS] timeout and limits concurrent binder calls to [MAX_CONCURRENT_BINDER_CALLS] to prevent binder thread pool exhaustion.
+     * 为挂起调用包装 [BINDER_CALL_TIMEOUT_MS] 超时，并将并发 binder 调用限制为
+     * [MAX_CONCURRENT_BINDER_CALLS]，以防 binder 线程池耗尽。
      */
     private fun <T> binderTimed(block: suspend () -> T): T? = runBlocking {
         withTimeoutOrNull(BINDER_CALL_TIMEOUT_MS) {

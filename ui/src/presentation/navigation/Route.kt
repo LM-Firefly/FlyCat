@@ -21,12 +21,12 @@
 
 package com.github.lmfirefly.flycat.presentation.navigation
 
+import com.github.lmfirefly.flycat.core.model.traffic.UsageDimension
 import kotlinx.serialization.Serializable
 
 /**
- * Navigation keys for the whole app, replacing compose-destinations' generated `*Destination`
- * objects. Flat graph; the start route is [AppStart]. The arg-carrying screens are data classes,
- * the rest are objects.
+ * 全应用的导航键，替代 compose-destinations 生成的 `*Destination` 对象。
+ * 扁平图；起始路由为 [AppStart]。携带参数的屏幕是 data class，其余是 object。
  */
 sealed interface Route {
     @Serializable
@@ -75,6 +75,23 @@ sealed interface Route {
 
     @Serializable
     data object TrafficStatistics : Route
+
+    @Serializable
+    data class TrafficUsageAll(
+        val dimension: UsageDimension,
+        val from: Long,
+        val to: Long,
+        val scope: String = "",
+    ) : Route
+
+    @Serializable
+    data class TrafficUsageDetail(
+        val dimension: UsageDimension,
+        val name: String,
+        val from: Long,
+        val to: Long,
+        val scope: String = "",
+    ) : Route
 
     @Serializable
     data object Log : Route

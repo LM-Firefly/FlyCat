@@ -25,6 +25,7 @@ enum class UpdateSource(val key: String, val tag: String?) {
     Latest("latest", null),
     Prerelease("prerelease", "Pre-release"),
     Smart("smart", "Smart"),
+    Concord("concord", "Concord"),
     ;
     companion object {
         fun fromKey(raw: String?): UpdateSource {

@@ -11,21 +11,21 @@ use std::sync::Mutex;
 
 use crate::engine;
 use crate::io::{load_overrides, write_atomic};
-use crate::model::{CompileRawResult, CompileRequest, CompileResult, RunMode, REQUEST_SCHEMA_VERSION};
+use crate::model::{CompileRawResult, CompileRequest, CompileResult, REQUEST_SCHEMA_VERSION};
 
 struct CompiledRoot {
     root: JsonValue,
     warnings: Vec<String>,
 }
 
-// Boa uses interior mutability while constructing and collecting a JS realm. Compiles can be
-// requested concurrently by start/reload, config preview, and group inspection; serialize the
-// full transaction so separate JNI/ABI callers never enter the engine at the same time.
+// Boa 在构建和收集 JS realm 时使用内部可变性。start/reload、配置预览和分组
+// 检查都可能并发请求编译；将整个事务串行化，使不同的 JNI/ABI 调用方绝不会
+// 同时进入引擎。
 static COMPILER_LOCK: Mutex<()> = Mutex::new(());
 
 fn with_compile_lock<T>(compile: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    // A caught panic poisons std::sync::Mutex. The failed context is dropped during unwinding, so
-    // later compiles can safely acquire the lock and report their own result.
+    // 被捕获的 panic 会使 std::sync::Mutex 中毒。失败的上下文在展开（unwinding）
+    // 期间已被丢弃，因此后续编译可以安全获取锁并报告各自的结果。
     let _guard = COMPILER_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -43,6 +43,26 @@ fn compile_request_unlocked(
     request: CompileRequest,
     write_output: bool,
 ) -> Result<CompileResult, String> {
+    if request.schema_version != REQUEST_SCHEMA_VERSION {
+        return Err(format!(
+            "unsupported schema version: {}",
+            request.schema_version
+        ));
+    }
+    // 透传（passthrough）仅存在于内存中：解密后的源字节即结果，逐字节一致。
+    if request.passthrough {
+        if write_output {
+            return Err("passthrough output is only available in memory".to_string());
+        }
+        let (final_yaml, _) = load_source_yaml(&request)?;
+        return Ok(CompileResult {
+            success: true,
+            fingerprint: fingerprint_for(request.profile_uuid.as_bytes(), final_yaml.as_bytes()),
+            final_yaml,
+            warnings: Vec::new(),
+            error: None,
+        });
+    }
     if request_source_is_age_encrypted(&request)? {
         return Err(
             "encrypted profiles must use native compile raw output; YAML output is disabled"
@@ -52,8 +72,8 @@ fn compile_request_unlocked(
 
     let compiled = compile_root(&request)?;
 
-    let final_yaml = noyalib::to_string(&normalize::normalize_root(compiled.root))
-        .map_err(|err| format!("encode final yaml: {err}"))?;
+    let final_yaml =
+        normalize::encode_root(compiled.root).map_err(|err| format!("encode final yaml: {err}"))?;
     let fingerprint = fingerprint_for(request.profile_uuid.as_bytes(), final_yaml.as_bytes());
 
     if write_output {
@@ -74,11 +94,22 @@ fn compile_request_unlocked(
     })
 }
 
+/// 预览/检查查询与原始转换器走同一条根编译路径，但在透传模式下仍保持可用：
+/// 即使 `compile_raw_request` 拒绝把透传当作 JSON 转换，分组预览也必须读取
+/// （可能已解密的）源文档。
+pub(crate) fn compile_root_config_raw(request: CompileRequest) -> Result<String, String> {
+    let compiled = compile_root(&request)?;
+    serde_json::to_string(&compiled.root).map_err(|err| format!("encode raw config json: {err}"))
+}
+
 pub fn compile_raw_request(request: CompileRequest) -> Result<CompileRawResult, String> {
     with_compile_lock(|| compile_raw_request_unlocked(request))
 }
 
 fn compile_raw_request_unlocked(request: CompileRequest) -> Result<CompileRawResult, String> {
+    if request.passthrough {
+        return Err("passthrough is not a JSON conversion".to_string());
+    }
     let compiled = compile_root(&request)?;
     let config_raw = serde_json::to_string(&compiled.root)
         .map_err(|err| format!("encode raw config json: {err}"))?;
@@ -111,31 +142,13 @@ fn compile_root(request: &CompileRequest) -> Result<CompiledRoot, String> {
     root = apply_result.root;
     warnings.extend(apply_result.warnings);
 
-    let profile_dir = Path::new(&request.profile_dir);
     if !root.is_object() {
         return Err("compiled root config must be an object".to_string());
     }
-    // Native eBPF is profile-owned: never inject the VPN/Tun runtime patch set.
-    let apply_runtime_patches = !request.skip_runtime_patches && request.run_mode != RunMode::Ebpf;
-    if apply_runtime_patches {
-        patch::patch_static_runtime(&mut root, profile_dir, request.run_mode);
-    }
-    // Native eBPF and mihomo Tun cannot attach at the same time.
-    if request.run_mode == RunMode::Ebpf {
-        patch::disable_ebpf_tun_entrypoint(&mut root);
-    }
-    // Preview: strip every traffic-facing entry point for inspect-only cores.
-    if request.preview {
-        patch::patch_preview_runtime(&mut root);
-    }
-
     let object = root
-        .as_object_mut()
+        .as_object()
         .ok_or_else(|| "compiled root config must be an object".to_string())?;
     validate_root_config(object)?;
-    if apply_runtime_patches {
-        patch::validate_provider_paths(object, profile_dir)?;
-    }
 
     Ok(CompiledRoot { root, warnings })
 }
@@ -217,7 +230,7 @@ fn fingerprint_for(profile_uuid: &[u8], payload: &[u8]) -> String {
 
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
-/// Lowercase hex, without the per-byte `format!` allocation.
+/// 小写十六进制，避免逐字节 `format!` 分配。
 pub(crate) fn hex_lower(bytes: &[u8]) -> String {
     let mut encoded = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -249,16 +262,10 @@ fn validate_geosite_matcher(object: &JsonMap<String, JsonValue>) -> Result<(), S
     ))
 }
 
-// C ABI exports for cross-library calls from C++ bridge
+// 供 C++ bridge 跨库调用的 C ABI 导出
 use std::ffi::{c_char, CStr, CString};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::os::raw::c_int;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::mem;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::os::raw::c_void;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::sync::OnceLock;
 
 use crate::compiler::result::{compile_raw_error_json};
 
@@ -281,69 +288,24 @@ struct NativeInspectResult {
     error: Option<String>,
 }
 
+/// 直接从编译后文档中取出的分组名，用于没有 mihomo inspect 入口点的内核。
 #[cfg(any(target_os = "linux", target_os = "android"))]
-type InspectCompiledGroupsResultFn = unsafe extern "C" fn(*const c_char, *const c_char, c_int) -> *mut c_char;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-type InspectCompiledGroupNamesFn = unsafe extern "C" fn(*const c_char, c_int) -> *mut c_char;
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-struct MihomoInspectSymbols {
-    inspect_compiled_groups_result: InspectCompiledGroupsResultFn,
-    inspect_compiled_group_names: InspectCompiledGroupNamesFn,
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-const RTLD_NOW: c_int = 0x00002;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-const RTLD_NOLOAD: c_int = 0x00004;
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[link(name = "dl")]
-unsafe extern "C" {
-    fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    fn free(ptr: *mut c_void);
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn resolve_mihomo_inspect_symbols() -> Result<&'static MihomoInspectSymbols, String> {
-    static SYMBOLS: OnceLock<Result<MihomoInspectSymbols, String>> = OnceLock::new();
-    SYMBOLS
-        .get_or_init(|| {
-            let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
-            let symbol_name = CString::new("inspectCompiledGroupsResult")
-                .map_err(|_| "invalid symbol name".to_string())?;
-            let symbol_group_names = CString::new("inspectCompiledGroupNames")
-                .map_err(|_| "invalid symbol name".to_string())?;
-
-            // Try NOLOAD first (already loaded by runtime), then fallback to normal open.
-            let mut handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
-            if handle.is_null() {
-                handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW) };
+fn inspect_group_names_from_raw(config_raw_json: &str, exclude_not_selectable: bool) -> Option<String> {
+    let document: serde_json::Value = serde_json::from_str(config_raw_json).ok()?;
+    let groups = document.get("proxy-groups")?.as_array()?;
+    let names: Vec<&str> = groups
+        .iter()
+        .filter_map(|group| {
+            let object = group.as_object()?;
+            let name = object.get("name")?.as_str()?;
+            let kind = object.get("type").and_then(|value| value.as_str()).unwrap_or("");
+            if exclude_not_selectable && kind != "select" {
+                return None;
             }
-            if handle.is_null() {
-                return Err("open libmihomo.so failed".to_string());
-            }
-
-            let fn_ptr = unsafe { dlsym(handle, symbol_name.as_ptr()) };
-            if fn_ptr.is_null() {
-                return Err("resolve inspectCompiledGroupsResult failed".to_string());
-            }
-            let fn_names_ptr = unsafe { dlsym(handle, symbol_group_names.as_ptr()) };
-            if fn_names_ptr.is_null() {
-                return Err("resolve inspectCompiledGroupNames failed".to_string());
-            }
-
-            let inspect_compiled_groups_result: InspectCompiledGroupsResultFn = unsafe { mem::transmute(fn_ptr) };
-            let inspect_compiled_group_names: InspectCompiledGroupNamesFn = unsafe { mem::transmute(fn_names_ptr) };
-
-            Ok(MihomoInspectSymbols {
-                inspect_compiled_groups_result,
-                inspect_compiled_group_names,
-            })
+            Some(name)
         })
-        .as_ref()
-        .map_err(Clone::clone)
+        .collect();
+    serde_json::to_string(&names).ok()
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -351,54 +313,72 @@ pub(crate) fn inspect_compiled_group_names_from_raw(
     config_raw_json: &str,
     exclude_not_selectable: bool,
 ) -> Option<String> {
-    let symbols = resolve_mihomo_inspect_symbols().ok()?;
-    let config_raw = CString::new(config_raw_json).ok()?;
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_group_names)(
-            config_raw.as_ptr(),
-            if exclude_not_selectable { 1 } else { 0 },
-        )
-    };
-    if raw_ptr.is_null() {
-        return None;
+    inspect_group_names_from_raw(config_raw_json, exclude_not_selectable)
+}
+
+/// 将标量引用为 YAML 双引号字符串。
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn yaml_quote(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
     }
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-    Some(response)
+    out.push('"');
+    out
+}
+
+/// 为没有 mihomo inspect 入口点的内核，从编译后文档构建的
+/// mihomo 兼容 `inspectResult` 载荷。
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn inspect_groups_payload_from_raw(
+    config_raw_json: &str,
+    exclude_not_selectable: bool,
+) -> Option<String> {
+    let document: serde_json::Value = serde_json::from_str(config_raw_json).ok()?;
+    let groups = document.get("proxy-groups")?.as_array()?;
+    let mut yaml = String::new();
+    for group in groups {
+        let object = group.as_object()?;
+        let name = object.get("name")?.as_str()?;
+        let kind = object
+            .get("type")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if exclude_not_selectable && kind != "select" {
+            continue;
+        }
+        yaml.push_str("- name: ");
+        yaml.push_str(&yaml_quote(name));
+        yaml.push_str("\n  type: ");
+        yaml.push_str(&yaml_quote(kind));
+        yaml.push_str("\n  proxies: []\n  now: \"\"\n");
+    }
+    let payload = serde_json::json!({ "success": true, "payload": yaml });
+    serde_json::to_string(&payload).ok()
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) fn inspect_compiled_groups_from_raw(
     config_raw_json: &str,
-    profile_dir: &str,
+    _profile_dir: &str,
     exclude_not_selectable: bool,
 ) -> Option<String> {
-    let symbols = resolve_mihomo_inspect_symbols().ok()?;
-    let config_raw = CString::new(config_raw_json).ok()?;
-    let profile_dir_c = CString::new(profile_dir).ok()?;
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_groups_result)(
-            config_raw.as_ptr(),
-            profile_dir_c.as_ptr(),
-            if exclude_not_selectable { 1 } else { 0 },
-        )
-    };
-    if raw_ptr.is_null() {
-        return None;
-    }
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-    Some(response)
+    inspect_groups_payload_from_raw(config_raw_json, exclude_not_selectable)
 }
 
 /// # Safety
-/// Caller must pass a valid null-terminated UTF-8 JSON string.
-/// Returns a CompileRawResult JSON string as a Rust-allocated CString that must
-/// be freed with override_free_string.
+/// 调用方必须传入有效的、以 null 结尾的 UTF-8 JSON 字符串。
+/// 返回以 Rust 分配的 CString 形式给出的 CompileRawResult JSON 字符串，
+/// 必须用 override_free_string 释放。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_compile_raw(request_json: *const c_char) -> *mut c_char {
     if request_json.is_null() {
@@ -426,10 +406,10 @@ pub unsafe extern "C" fn override_compile_raw(request_json: *const c_char) -> *m
 }
 
 /// # Safety
-/// Caller must pass a valid null-terminated UTF-8 JSON string.
-/// `error_out` may be null. When non-null and an error occurs, this function stores
-/// a Rust-allocated C string in `*error_out` that must be released by
-/// `override_free_string`.
+/// 调用方必须传入有效的、以 null 结尾的 UTF-8 JSON 字符串。
+/// `error_out` 可以为 null。当其非 null 且发生错误时，本函数将一个
+/// Rust 分配的 C 字符串存入 `*error_out`，该字符串必须由
+/// `override_free_string` 释放。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_compile_config_raw(
     request_json: *const c_char,
@@ -470,11 +450,11 @@ pub unsafe extern "C" fn override_compile_config_raw(
 }
 
 /// # Safety
-/// Caller must pass a valid null-terminated UTF-8 JSON string.
-/// `config_raw_out` / `error_out` may be null; when non-null this function writes
-/// Rust-allocated strings that must be released with `override_free_string`.
+/// 调用方必须传入有效的、以 null 结尾的 UTF-8 JSON 字符串。
+/// `config_raw_out` / `error_out` 可以为 null；非 null 时本函数写入的
+/// Rust 分配字符串必须用 `override_free_string` 释放。
 ///
-/// Returns a Rust-allocated summary JSON string (never null on normal code paths).
+/// 返回一个 Rust 分配的摘要 JSON 字符串（正常代码路径上绝不为 null）。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_compile_summary_and_config(
     request_json: *const c_char,
@@ -521,7 +501,7 @@ pub unsafe extern "C" fn override_compile_summary_and_config(
             }
             let mut summary = summary_json;
             if !warnings.is_empty() {
-                // Append best-effort warnings without changing success semantics.
+                // 尽力追加警告，不改变成功语义。
                 if let Ok(mut value) = serde_json::from_str::<JsonValue>(&summary) {
                     if let Some(obj) = value.as_object_mut()
                         && let Some(existing) = obj.get_mut("warnings").and_then(|v| v.as_array_mut()) {
@@ -544,9 +524,9 @@ pub unsafe extern "C" fn override_compile_summary_and_config(
 }
 
 /// # Safety
-/// Caller must pass a valid null-terminated UTF-8 JSON string.
-/// Returns a Rust-allocated `NativeInspectResult` JSON string that must be
-/// released with `override_free_string`.
+/// 调用方必须传入有效的、以 null 结尾的 UTF-8 JSON 字符串。
+/// 返回一个 Rust 分配的 `NativeInspectResult` JSON 字符串，必须用
+/// `override_free_string` 释放。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_compile_inspect_tun_route_exclude_address(
     request_json: *const c_char,
@@ -590,13 +570,13 @@ pub unsafe extern "C" fn override_compile_inspect_tun_route_exclude_address(
 }
 
 /// # Safety
-/// Caller must pass valid UTF-8 C strings for request/profile_dir and release the returned
-/// string with `override_free_string`.
+/// 调用方必须为 request/profile_dir 传入有效的 UTF-8 C 字符串，并用
+/// `override_free_string` 释放返回的字符串。
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_compile_and_inspect_groups(
     request_json: *const c_char,
-    profile_dir: *const c_char,
+    _profile_dir: *const c_char,
     exclude_not_selectable: c_int,
 ) -> *mut c_char {
     if request_json.is_null() {
@@ -629,8 +609,8 @@ pub unsafe extern "C" fn override_compile_and_inspect_groups(
         }
     };
 
-    let compile = match compile_raw_request(request) {
-        Ok(result) => result,
+    let config_raw = match compile_root_config_raw(request) {
+        Ok(value) => value,
         Err(err) => {
             return CString::new(encode_inspect_error(err))
                 .unwrap_or_default()
@@ -638,51 +618,14 @@ pub unsafe extern "C" fn override_compile_and_inspect_groups(
         }
     };
 
-    let symbols = match resolve_mihomo_inspect_symbols() {
-        Ok(s) => s,
-        Err(err) => {
-            return CString::new(encode_inspect_error(err))
-                .unwrap_or_default()
-                .into_raw();
-        }
-    };
-
-    let config_raw = CString::new(compile.config_raw)
-        .unwrap_or_else(|_| CString::new("{}").unwrap_or_default());
-    let profile_dir_c = if profile_dir.is_null() {
-        CString::new("").unwrap_or_default()
-    } else {
-        match unsafe { CStr::from_ptr(profile_dir) }.to_str() {
-            Ok(s) => CString::new(s).unwrap_or_default(),
-            Err(_) => CString::new("").unwrap_or_default(),
-        }
-    };
-
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_groups_result)(
-            config_raw.as_ptr(),
-            profile_dir_c.as_ptr(),
-            exclude_not_selectable,
-        )
-    };
-
-    if raw_ptr.is_null() {
-        return CString::new(encode_inspect_error("inspect compiled groups failed"))
-            .unwrap_or_default()
-            .into_raw();
-    }
-
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-
+    let response = inspect_groups_payload_from_raw(&config_raw, exclude_not_selectable != 0)
+        .unwrap_or_else(|| encode_inspect_error("inspect compiled groups failed"));
     CString::new(response).unwrap_or_default().into_raw()
 }
 
 /// # Safety
-/// Caller must pass valid UTF-8 request string and release returned string with
-/// `override_free_string`.
+/// 调用方必须传入有效的 UTF-8 请求字符串，并用 `override_free_string`
+/// 释放返回的字符串。
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_compile_and_inspect_group_names(
@@ -703,39 +646,19 @@ pub unsafe extern "C" fn override_compile_and_inspect_group_names(
         Err(_) => return std::ptr::null_mut(),
     };
 
-    let compile = match compile_raw_request(request) {
-        Ok(result) => result,
+    let config_raw = match compile_root_config_raw(request) {
+        Ok(value) => value,
         Err(_) => return std::ptr::null_mut(),
     };
 
-    let symbols = match resolve_mihomo_inspect_symbols() {
-        Ok(s) => s,
-        Err(_) => return std::ptr::null_mut(),
-    };
-
-    let config_raw = CString::new(compile.config_raw)
-        .unwrap_or_else(|_| CString::new("{}").unwrap_or_default());
-
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_group_names)(
-            config_raw.as_ptr(),
-            exclude_not_selectable,
-        )
-    };
-    if raw_ptr.is_null() {
-        return std::ptr::null_mut();
-    }
-
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-    CString::new(response).unwrap_or_default().into_raw()
+    inspect_group_names_from_raw(&config_raw, exclude_not_selectable != 0)
+        .and_then(|s| CString::new(s).ok().map(CString::into_raw))
+        .unwrap_or(std::ptr::null_mut())
 }
 
 /// # Safety
-/// Caller must pass valid UTF-8 compiled configRaw JSON and release returned string
-/// with `override_free_string`.
+/// 调用方必须传入有效的 UTF-8 编译后 configRaw JSON，并用
+/// `override_free_string` 释放返回的字符串。
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_inspect_compiled_group_names(
@@ -756,8 +679,8 @@ pub unsafe extern "C" fn override_inspect_compiled_group_names(
 }
 
 /// # Safety
-/// Caller must pass valid UTF-8 compiled configRaw JSON and release returned string
-/// with `override_free_string`.
+/// 调用方必须传入有效的 UTF-8 编译后 configRaw JSON，并用
+/// `override_free_string` 释放返回的字符串。
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_inspect_compiled_groups(
@@ -963,8 +886,8 @@ fn set_error_out(error_out: *mut *mut c_char, message: impl Into<String>) {
 }
 
 /// # Safety
-/// Caller must pass a pointer previously returned by override_compile_raw.
-/// Passing any other pointer or a null pointer is undefined behavior.
+/// 调用方必须传入此前由 override_compile_raw 返回的指针。
+/// 传入任何其他指针或空指针均属未定义行为。
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_free_string(s: *mut c_char) {
     if !s.is_null() {

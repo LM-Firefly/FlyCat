@@ -30,23 +30,35 @@ import com.arkivanov.decompose.router.stack.pop
 import com.arkivanov.decompose.router.stack.pushNew
 
 /**
- * Thin wrapper over the Decompose navigation stack with Compose-observable route history.
+ * 对 Decompose 导航栈的薄封装，提供 Compose 可观察的路由历史。
  *
- * Replaces compose-destinations' DestinationsNavigator. The [push]/[pop]/[replaceAll]/[popUntil] methods cover every navigation pattern previously used in FlyCat. The [navigateUp]/[popBackStack] aliases keep call sites that came from the compose-destinations API churn-free.
+ * 取代 compose-destinations 的 DestinationsNavigator。[push]/[pop]/[replaceAll]/[popUntil]
+ * 覆盖了 FlyCat 此前使用过的每一种导航模式。[navigateUp]/[popBackStack] 别名让来自
+ * compose-destinations API 的调用点保持无改动。
  */
 @Stable
 class Navigator(initial: List<Any> = emptyList()) {
     val backStack = mutableStateListOf<Any>().apply { addAll(initial) }
     val navigation = StackNavigation<Any>()
-    /** Pushes [key] onto the stack unless it is already on top (mirrors launchSingleTop). */
+    /**
+     * 将 [key] 压入栈中。如果栈的更下方已存在该路由，则将其弹回（pop back）到该处：
+     * Decompose 会拒绝重复的配置，而跨维度遍历（应用 → 域名 → 同一应用）否则会导致 "Configurations must be unique" 崩溃。
+     */
     fun push(key: Any) {
-        if (backStack.lastOrNull() != key) {
-            backStack.add(key)
-            navigation.pushNew(key)
+        val existing = backStack.indexOfLast { it == key }
+        if (existing >= 0) {
+            if (existing == backStack.lastIndex) return
+            val target = backStack.take(existing + 1)
+            backStack.clear()
+            backStack.addAll(target)
+            navigation.navigate { target }
+            return
         }
+        backStack.add(key)
+        navigation.pushNew(key)
     }
 
-    /** Pops the top entry. The root entry is never popped. Returns true if a pop happened. */
+    /** 弹出栈顶条目。根条目永不弹出。若发生了弹出则返回 true。 */
     fun pop(): Boolean {
         if (backStack.size <= 1) return false
         backStack.removeAt(backStack.lastIndex)
@@ -54,14 +66,14 @@ class Navigator(initial: List<Any> = emptyList()) {
         return true
     }
 
-    /** Keeps compatibility callers in sync after Decompose applies a navigation transaction. */
+    /** 在 Decompose 应用导航事务后，让兼容性调用方保持同步。 */
     fun syncBackStack(configurations: List<Any>) {
         if (backStack == configurations) return
         backStack.clear()
         backStack.addAll(configurations)
     }
 
-    /** Replaces the entire stack with [keys]. */
+    /** 用 [keys] 替换整个栈。 */
     fun replaceAll(keys: List<Any>) {
         val uniqueKeys = keys.distinct()
         if (backStack == uniqueKeys) return
@@ -70,7 +82,7 @@ class Navigator(initial: List<Any> = emptyList()) {
         navigation.navigate { uniqueKeys }
     }
 
-    /** Replaces the top entry with [key]. */
+    /** 用 [key] 替换栈顶条目。 */
     fun replace(key: Any) {
         if (backStack.lastOrNull() == key) return
         if (backStack.isNotEmpty()) {
@@ -80,7 +92,7 @@ class Navigator(initial: List<Any> = emptyList()) {
         navigation.navigate { backStack.toList() }
     }
 
-    /** Pops entries until [predicate] is satisfied for the top entry (inclusive of matched stays). */
+    /** 持续弹出条目，直到栈顶满足 [predicate]（匹配的那一条保留）。 */
     fun popUntil(predicate: (Any) -> Boolean) {
         val original = backStack.toList()
         while (backStack.size > 1 && !predicate(backStack.last())) {
@@ -90,9 +102,9 @@ class Navigator(initial: List<Any> = emptyList()) {
         navigation.navigate { backStack.toList() }
     }
 
-    /** Compatibility alias for [pop] (compose-destinations API). */
+    /** [pop] 的兼容性别名（compose-destinations API）。 */
     fun navigateUp(): Boolean = pop()
 
-    /** Compatibility alias for [pop] (compose-destinations API). */
+    /** [pop] 的兼容性别名（compose-destinations API）。 */
     fun popBackStack(): Boolean = pop()
 }

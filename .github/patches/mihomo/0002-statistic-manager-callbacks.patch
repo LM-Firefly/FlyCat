@@ -11,8 +11,7 @@ changed, including the drop to zero before dormancy -- and lastPushed*
 are atomic.
 
 Rate-limit updateMemory to one shared RSS sample per second behind a
-mutex and switch the memory field to atomic.Uint64, so dashboard
-polling stops re-sampling RSS per request.
+mutex, so dashboard polling stops re-sampling RSS per request.
 
 Add InitialUpload/InitialDownload fields to TrackerInfo so consumers
 can compute per-connection traffic deltas without maintaining external
@@ -23,8 +22,9 @@ This single patch supersedes the former separate idle-dormancy patch:
 the two were an atomic unit (0004's pre-image was 0002's post-image).
 Not needed on the eBPF channel, whose upstream already carries the
 dormancy design.
+
 diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
-index c69746db..f52a6e15 100644
+index dfe6e35..f52a6e1 100644
 --- a/tunnel/statistic/manager.go
 +++ b/tunnel/statistic/manager.go
 @@ -1,7 +1,9 @@
@@ -57,7 +57,7 @@ index c69746db..f52a6e15 100644
 -	uploadTotal   atomic.Int64
 -	downloadTotal atomic.Int64
 -	pid           int32
--	memory        uint64
+-	memory        atomic.Uint64
 +	connections         xsync.Map[string, Tracker]
 +	uploadTemp          atomic.Int64
 +	downloadTemp        atomic.Int64
@@ -111,22 +111,7 @@ index c69746db..f52a6e15 100644
  }
  
  func (m *Manager) Now() (up int64, down int64) {
-@@ -78,7 +102,7 @@ func (m *Manager) Total() (up, down int64) {
- 
- func (m *Manager) Memory() uint64 {
- 	m.updateMemory()
--	return m.memory
-+	return m.memory.Load()
- }
- 
- func (m *Manager) Snapshot() *Snapshot {
-@@ -91,16 +115,24 @@ func (m *Manager) Snapshot() *Snapshot {
- 		UploadTotal:   m.uploadTotal.Load(),
- 		DownloadTotal: m.downloadTotal.Load(),
- 		Connections:   connections,
--		Memory:        m.memory,
-+		Memory:        m.memory.Load(),
- 	}
+@@ -96,6 +120,14 @@ func (m *Manager) Snapshot() *Snapshot {
  }
  
  func (m *Manager) updateMemory() {
@@ -141,12 +126,6 @@ index c69746db..f52a6e15 100644
  	stat, err := memory.GetMemoryInfo(m.pid)
  	if err != nil {
  		return
- 	}
--	m.memory = stat.RSS
-+	m.memory.Store(stat.RSS)
- }
- 
- func (m *Manager) ResetStatistic() {
 @@ -110,14 +142,57 @@ func (m *Manager) ResetStatistic() {
  	m.downloadTemp.Store(0)
  	m.downloadBlip.Store(0)
@@ -211,7 +190,7 @@ index c69746db..f52a6e15 100644
  }
  
 diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
-index 2fbb1cf9..e634956c 100644
+index 2fbb1cf..e634956 100644
 --- a/tunnel/statistic/tracker.go
 +++ b/tunnel/statistic/tracker.go
 @@ -22,15 +22,17 @@ type Tracker interface {

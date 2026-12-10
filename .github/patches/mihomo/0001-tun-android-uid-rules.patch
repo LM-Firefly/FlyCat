@@ -1,41 +1,66 @@
+From: FlyCat local customization
+Subject: [PATCH] tun/sing_tun: cmfa Android UID rules via BuildAndroidRules + package guard
+
+On Android the kernel is built with the cmfa tag, so server_android.go
+(PackageManager-based UID routing) is excluded and the empty
+buildAndroidRules stub in server_notandroid.go was doing nothing. Invoke
+BuildAndroidRules with a nil PackageManager: without a PackageManager the
+call still translates IncludeAndroidUser into ExcludeUID bands covering
+the OTHER Android users. Those bands feed Options.ExcludedRanges(), which
+sing-tun turns into UID-based ip rules only when it manages auto-route
+(Tun override / root TUN). The VpnService path runs auto-route off and
+installs its own routes, so the translation is inert there by design.
+
+Guard include-package/exclude-package: those keys need a real
+PackageManager and would nil-dereference here. Fail with a clear error
+instead; the app resolves package names to UIDs (include-uid/exclude-uid)
+before this point, so the keys are unreachable in normal flows.
+
+Drop the former catch-all IncludeUID injection: sing-tun's
+buildExcludedRanges() returns the same ExcludedRanges for an empty include
+list and for [0, MaxUint32] (Exclude followed by Revert over [0, userEnd)
+always cancels a full-range include), so the injection was a no-op that
+only obscured which call actually did the work.
 diff --git a/listener/sing_tun/server_notandroid.go b/listener/sing_tun/server_notandroid.go
-index e393d4ca..071ea0e5 100644
+index e393d4ca..722b3932 100644
 --- a/listener/sing_tun/server_notandroid.go
 +++ b/listener/sing_tun/server_notandroid.go
-@@ -3,9 +3,36 @@
+@@ -3,9 +3,37 @@
  package sing_tun
  
  import (
-+	"math"
++	"fmt"
 +	"runtime"
 +
  	tun "github.com/metacubex/sing-tun"
-+	"github.com/metacubex/sing/common/ranges"
  )
  
 +// On Android with cmfa build tag, server_android.go (which has PackageManager-based
-+// UID routing) is excluded. This file is compiled instead. Without explicit UID rules,
-+// the kernel TUN auto-route may not correctly scope which UIDs enter the tunnel,
-+// causing per-app traffic to bypass mihomo's Tracker (PushUploaded/PushDownloaded)
-+// -- the statistic.DefaultManager.Total() then under-counts.
++// UID routing) is excluded and this file is compiled instead. Without a PackageManager,
++// the UID rules this build can derive come from IncludeAndroidUser: the BuildAndroidRules
++// call below translates it into ExcludeUID bands covering the OTHER Android users
++// (userEnd = 0xFFFFFFFF-1). Those bands feed Options.ExcludedRanges(), from which sing-tun
++// builds UID-based ip rules only when it manages auto-route (Tun override / root TUN).
++// The VpnService path runs with auto-route off and installs its own routes, so no UID
++// ip rules exist there and this translation is inert by design.
 +//
-+// Fix: when no IncludeUID is configured (empty = all apps), inject a catch-all UID
-+// range so every app's traffic flows through the tracked proxy connections.
-+// BuildAndroidRules with nil PackageManager still sets the kernel-level uid routing
-+// via sing-tun.
++// NOTE: an earlier revision injected a catch-all IncludeUID range when the list was
++// empty. That is provably a no-op: sing-tun's buildExcludedRanges() yields the same
++// ExcludedRanges for an empty include list and for [0, MaxUint32] (Exclude followed by
++// Revert over [0, userEnd) always cancels the full range), so the injection was removed.
++//
++// Package-based routing (include-package/exclude-package) cannot be resolved without a
++// PackageManager; return a clean error instead of dereferencing nil. Callers must
++// resolve package names to include-uid/exclude-uid before this point (the app already
++// does exactly that).
  func (l *Listener) buildAndroidRules(tunOptions *tun.Options) error {
 +	if runtime.GOOS != "android" {
 +		return nil
 +	}
-+	// When IncludeUID is empty the caller intends "all UIDs". Ensure sing-tun sees
-+	// an explicit range rather than nothing, so the kernel TUN routing table is
-+	// populated. Use math.MaxUint32 to cover all Android UIDs including multi-user
-+	// (uid = userId*100000+appId).
-+	if len(tunOptions.IncludeUID) == 0 {
-+		tunOptions.IncludeUID = []ranges.Range[uint32]{
-+			ranges.New[uint32](0, math.MaxUint32),
-+		}
++	if len(tunOptions.IncludePackage) > 0 || len(tunOptions.ExcludePackage) > 0 {
++		return fmt.Errorf("include-package/exclude-package requires a PackageManager, which the cmfa build does not have; resolve package names to include-uid/exclude-uid")
 +	}
 +	tunOptions.BuildAndroidRules(nil, l.handler)
  	return nil
  }
+ 

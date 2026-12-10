@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -41,6 +42,18 @@ class NetworkSettingsController(
 ) : NetworkSettingsControllerContract, java.io.Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var restartJob: Job? = null
+
+    init {
+        // 对应 YumeBox RuntimeCoordinator.observeOverridePolicy：disable-all-override 在
+        // 构建 spec 时决定是否透传，因此服务运行期间的任何变更都必须重启它——
+        // 包括跳过 setAndRestartIfNeeded 的写入（例如备份恢复）。UI 写入
+        // 会自行调度重启；scheduleRestart 将两者去抖合并为一次重启，并
+        // 丢弃初始 StateFlow 回放，使构造过程绝不会重启正在运行的服务。
+        scope.launch {
+            store.disableAllOverride.state.drop(1).collect { scheduleRestart() }
+        }
+    }
+
     override fun close() { scope.cancel() }
 
     override fun setRunMode(mode: RunMode) {

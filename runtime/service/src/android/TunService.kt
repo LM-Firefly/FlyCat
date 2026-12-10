@@ -59,7 +59,7 @@ class TunService : VpnService(), CoroutineScope by CoroutineScope(SupervisorJob(
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        controller.onStartCommand()
+        controller.onStartCommand(startId)
         return START_STICKY
     }
 

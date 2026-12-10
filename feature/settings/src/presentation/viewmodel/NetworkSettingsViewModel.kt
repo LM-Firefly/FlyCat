@@ -31,6 +31,7 @@ import com.github.lmfirefly.flycat.core.contract.Preference
 import com.github.lmfirefly.flycat.core.kernel.KernelManager
 import com.github.lmfirefly.flycat.core.model.AccessControlMode
 import com.github.lmfirefly.flycat.core.model.AccessControlImportStrategy
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunStack
@@ -63,8 +64,8 @@ class NetworkSettingsViewModel(
 ) : AndroidViewModel(application) {
 
     val runMode: Preference<RunMode> = settings.runMode
+    val controlChannel: Preference<ControlChannel> = settings.controlChannel
     val bypassPrivateNetwork: Preference<Boolean> = settings.bypassPrivateNetwork
-    val ebpfBypassCn: Preference<Boolean> = settings.ebpfBypassCn
     val dnsHijack: Preference<Boolean> = settings.dnsHijack
     val allowBypass: Preference<Boolean> = settings.allowBypass
     val enableIPv6: Preference<Boolean> = settings.enableIPv6
@@ -113,11 +114,11 @@ class NetworkSettingsViewModel(
         .map { snapshot -> ServiceState.fromPhase(snapshot.phase) }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ServiceState.Idle)
 
-    // ── Kernel Manager ──────────────────────────────────────────────────
+    // ── 内核管理器 ──────────────────────────────────────────────────
     private val _kernels = MutableStateFlow<List<KernelInfo>>(emptyList())
     val kernels: StateFlow<List<KernelInfo>> = _kernels.asStateFlow()
 
-    private val _activeKernelId = MutableStateFlow(KernelManager.BUNDLED_ALPHA_ID)
+    private val _activeKernelId = MutableStateFlow(KernelManager.BUNDLED_CORE_ID)
     val activeKernelId: StateFlow<String> = _activeKernelId.asStateFlow()
 
     private val _kernelBusy = MutableStateFlow(false)
@@ -285,19 +286,9 @@ class NetworkSettingsViewModel(
         ),
     )
 
-    val ebpfServiceOptionsUiState: StateFlow<EbpfServiceOptionsUiState> = ebpfBypassCn.state.map(::EbpfServiceOptionsUiState).stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
-        EbpfServiceOptionsUiState(bypassCn = ebpfBypassCn.value),
-    )
-
     fun onRunModeChange(mode: RunMode) {
         if (mode == RunMode.Ebpf && !_ebpfAvailable.value) return
         controller.setRunMode(mode)
-    }
-
-    fun onEbpfBypassCnChange(enabled: Boolean) {
-        controller.setAndRestartIfNeeded(ebpfBypassCn, enabled)
     }
 
     suspend fun evaluateRootAccess(): RootAccessStatus {
@@ -330,6 +321,10 @@ class NetworkSettingsViewModel(
 
     fun onTunStackChange(stack: TunStack) {
         controller.setAndRestartIfNeeded(tunStack, stack)
+    }
+
+    fun onControlChannelChange(channel: ControlChannel) {
+        controller.setAndRestartIfNeeded(controlChannel, channel)
     }
 
     fun onTunAutoRouteChange(enabled: Boolean) {
@@ -417,7 +412,7 @@ class NetworkSettingsViewModel(
         controller.startService(mode).getOrThrow()
     }
 
-    // ── Kernel Manager methods ───────────────────────────────────────────
+    // ── 内核管理器方法 ───────────────────────────────────────────
     fun refreshKernels(forceNetwork: Boolean = true, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             _kernelBusy.value = true
@@ -477,7 +472,7 @@ class NetworkSettingsViewModel(
     fun selectKernel(id: String) {
         viewModelScope.launch {
             try {
-                if (id == KernelManager.BUNDLED_ALPHA_ID) {
+                if (id == KernelManager.BUNDLED_CORE_ID) {
                     withContext(Dispatchers.IO) { KernelManager.activate(getApplication(), id) }
                 } else if (KernelManager.isInstalled(getApplication(), id)) {
                     // 已安装的内核：检查 index 是否有同 channel 的更新版本
@@ -500,10 +495,7 @@ class NetworkSettingsViewModel(
                             // 若 ID 变了（如 alpha-f295ba → alpha-fb66af），清理旧文件
                             if (latest.id != id) {
                                 withContext(Dispatchers.IO) {
-                                    val ctx = getApplication<Application>()
-                                    val libDir = ctx.filesDir.resolve("lib")
-                                    File(libDir, "libmihomo-$id.so").delete()
-                                    File(libDir, "libmihomo-$id.json").delete()
+                                    KernelManager.removeKernel(getApplication(), id)
                                 }
                             }
                             refreshInstalledKernelCommits()
@@ -531,7 +523,7 @@ class NetworkSettingsViewModel(
                 }
                 refreshInstalledKernelCommits()
                 refreshEbpfAvailability()
-                if (_activeKernelId.value != KernelManager.BUNDLED_ALPHA_ID) {
+                if (_activeKernelId.value != KernelManager.BUNDLED_CORE_ID) {
                     _restartRequired.value = true
                 }
             } catch (e: Exception) {
@@ -662,10 +654,6 @@ private data class RootTunDraftsUiState(
     val tunMtuDraft: String,
     val tunFakeIpRangeDraft: String,
     val tunFakeIpRange6Draft: String,
-)
-
-data class EbpfServiceOptionsUiState(
-    val bypassCn: Boolean = false,
 )
 
 enum class ServiceState {

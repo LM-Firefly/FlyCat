@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
-fun ProfilesPager(mainInnerPadding: PaddingValues) {
+fun ProfilesPager(mainInnerPadding: PaddingValues, tabRow: (@Composable () -> Unit)? = null) {
     val profilesViewModel = koinViewModel<ProfilesViewModel>()
     val profiles by profilesViewModel.profiles.collectAsStateWithLifecycle()
     val isRunning by profilesViewModel.isRunning.collectAsStateWithLifecycle()
@@ -56,6 +56,7 @@ fun ProfilesPager(mainInnerPadding: PaddingValues) {
 
     ProfilesPageHost(
         mainInnerPadding = mainInnerPadding,
+        tabRow = tabRow,
         profiles = profiles,
         state = dialogs,
         profilesViewModel = profilesViewModel,

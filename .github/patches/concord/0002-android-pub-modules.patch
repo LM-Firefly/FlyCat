@@ -1,0 +1,15 @@
+diff --git a/bins/android/src/lib.rs b/bins/android/src/lib.rs
+index 1cea611..9c95047 100644
+--- a/bins/android/src/lib.rs
++++ b/bins/android/src/lib.rs
+@@ -9,8 +9,8 @@
+ )]
+ 
+ mod abi;
+-mod core;
++pub mod core;
+ mod logcat;
+-mod platform;
++pub mod platform;
+ 
+ pub use abi::{ConcordPlatformHost, concord_set_platform_host, concord_start};

@@ -1,0 +1,557 @@
+diff --git a/crates/meow-app/Cargo.toml b/crates/meow-app/Cargo.toml
+index aa08b5c..a1d9a4c 100644
+--- a/crates/meow-app/Cargo.toml
++++ b/crates/meow-app/Cargo.toml
+@@ -191,6 +191,10 @@ full = [
+     "public-suffix",
+ ]
+ 
++[lib]
++name = "meow_embed"
++path = "src/embed.rs"
++
+ [[bin]]
+ name = "meow"
+ path = "src/main.rs"
+diff --git a/crates/meow-app/src/embed.rs b/crates/meow-app/src/embed.rs
+new file mode 100644
+index 0000000..97ea828
+--- /dev/null
++++ b/crates/meow-app/src/embed.rs
+@@ -0,0 +1,363 @@
++//! Minimal in-process embedding entry point for the YumeBox Shell ABI v3.
++
++#![allow(dead_code, unused_imports)]
++
++// Mirror the package lib.rs module surface so include!("main.rs") and
++// subcommands resolve crate:: paths when this file is the [lib] root.
++#[cfg(any(target_os = "linux", test))]
++pub mod arp;
++pub mod geodata_fetch;
++pub mod log_sanitizer;
++pub mod memory_reclaim;
++#[cfg(feature = "surge-module-core")]
++pub mod module_refresh;
++pub mod subscription_refresh;
++
++// Service helpers from lib.rs (subcommands / desktop unit install).
++pub const LAUNCHD_LABEL: &str = "com.meow.proxy";
++
++/// True when `a` and `b` resolve to the same directory entry, with `..`,
++/// repeated separators, and symlinks (e.g. macOS `/var` 鈫?`/private/var`)
++/// normalized away. Returns false when either path cannot be resolved.
++/// Used by the macOS `uninstall` guard to admit only a literal
++/// `$HOME` == `/var/root` without a prefix-match bypass like
++/// `/var/root/../Users/x` (issue #678). The binary's clobber guards in
++/// `main.rs` (`resolved_path` + `same_file_on_disk`) generalise this
++/// idea to paths that don't exist yet and hard links.
++pub fn same_resolved_path(a: &std::path::Path, b: &std::path::Path) -> bool {
++    matches!(
++        (std::fs::canonicalize(a), std::fs::canonicalize(b)),
++        (Ok(x), Ok(y)) if x == y
++    )
++}
++
++/// Escape a value for interpolation into a plist `<string>` node
++/// (issue #677): `&`, `<`, `>` are required and `"`/`'` are escaped too —?/// a stray `]]>` or a quote in a HOME-derived path must not break the XML.
++fn plist_escape(value: &str) -> String {
++    let mut out = String::with_capacity(value.len());
++    for ch in value.chars() {
++        match ch {
++            '&' => out.push_str("&amp;"),
++            '<' => out.push_str("&lt;"),
++            '>' => out.push_str("&gt;"),
++            '"' => out.push_str("&quot;"),
++            '\'' => out.push_str("&apos;"),
++            _ => out.push(ch),
++        }
++    }
++    out
++}
++
++/// Reject characters XML 1.0 cannot represent —?escaping is not an option
++/// for them (issue #677). POSIX allows control chars in filenames, so a
++/// deliberately weird `$HOME` could still produce an invalid plist; the
++/// only correct handling is a clear error. `\r` is rejected too: XML
++/// line-ending normalization rewrites it to `\n`, silently diverging from
++/// the real path. `\n`/`\t` round-trip unharmed and are allowed.
++fn check_plist_char(field: &str, value: &str) -> anyhow::Result<()> {
++    let bad = value.chars().find(|&ch| {
++        (ch < ' ' && ch != '\n' && ch != '\t') || matches!(ch, '\u{FFFE}' | '\u{FFFF}')
++    });
++    if let Some(ch) = bad {
++        anyhow::bail!(
++            "{field} contains a character XML cannot represent (U+{:04X}): {value:?}",
++            ch as u32
++        );
++    }
++    Ok(())
++}
++
++/// Generate a launchd user-agent plist for the meow service (macOS).
++///
++/// Every interpolated path goes through `plist_escape` —?the plist is
++/// XML, so an unescaped `&`/`<`/`"` in the binary, config, work, or log
++/// path would produce a malformed file `launchctl bootstrap` rejects.
++///
++/// Returns an error when a path contains characters XML 1.0 cannot
++/// represent at all (see `check_plist_char`).
++pub fn generate_launchd_plist(
++    exe_path: &str,
++    config_path: &str,
++    work_dir: &str,
++    log_dir: &str,
++) -> anyhow::Result<String> {
++    check_plist_char("exe_path", exe_path)?;
++    check_plist_char("config_path", config_path)?;
++    check_plist_char("work_dir", work_dir)?;
++    check_plist_char("log_dir", log_dir)?;
++    Ok(format!(
++        r#"<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++    <key>Label</key>
++    <string>{label}</string>
++    <key>ProgramArguments</key>
++    <array>
++        <string>{exe}</string>
++        <string>-f</string>
++        <string>{config}</string>
++    </array>
++    <key>WorkingDirectory</key>
++    <string>{work_dir}</string>
++    <key>RunAtLoad</key>
++    <true/>
++    <key>KeepAlive</key>
++    <true/>
++    <key>SoftResourceLimits</key>
++    <dict>
++        <key>NumberOfFiles</key>
++        <integer>65536</integer>
++    </dict>
++    <key>StandardOutPath</key>
++    <string>{log_dir}/meow.log</string>
++    <key>StandardErrorPath</key>
++    <string>{log_dir}/meow.err.log</string>
++</dict>
++</plist>
++"#,
++        label = LAUNCHD_LABEL,
++        exe = plist_escape(exe_path),
++        config = plist_escape(config_path),
++        work_dir = plist_escape(work_dir),
++        log_dir = plist_escape(log_dir),
++    ))
++}
++
++/// Reject C0 control characters in a path bound for a systemd unit
++/// (issue #689). `allow_ws` permits `\n`/`\r`/`\t`, which only the
++/// `ExecStart=` argv grammar can represent via C-escapes —?every other
++/// directive here has no escape mechanism, so all C0 is rejected.
++fn systemd_check_char(field: &str, value: &str, allow_ws: bool) -> anyhow::Result<()> {
++    let bad = value
++        .chars()
++        .find(|&ch| ch < ' ' && !(allow_ws && matches!(ch, '\n' | '\r' | '\t')));
++    if let Some(ch) = bad {
++        anyhow::bail!(
++            "{field} contains a control character a systemd unit cannot represent (U+{:04X}): {value:?}",
++            ch as u32
++        );
++    }
++    Ok(())
++}
++
++fn systemd_check_absolute(field: &str, value: &str) -> anyhow::Result<()> {
++    let p = std::path::Path::new(value);
++    if !p.is_absolute()
++        || p.components()
++            .any(|c| matches!(c, std::path::Component::ParentDir))
++    {
++        anyhow::bail!("{field} must be an absolute path without `..` components: {value:?}");
++    }
++    Ok(())
++}
++
++/// Quote one word for the `ExecStart=` line (program or `-f` argument).
++///
++/// ExecStart argv is unquoted with `EXTRACT_UNQUOTE|CUNESCAPE`, so `\"`,
++/// `\\`, and the `\n`/`\r`/`\t` C-escapes all decode; `%%` defeats the
++/// specifier expansion applied per-word. `$$` collapses to a literal `$`
++/// under environment substitution —?but only in the argv *arguments*:
++/// `command->path` is substituted separately and never env-expanded, so
++/// the program word must emit `$` verbatim.
++///
++/// `program` additionally rejects `"`, `'`, `\`, `\x7f`, all C0, and a
++/// trailing `/`: systemd's `string_is_safe` refuses them in the unquoted
++/// first word, so escaping could only ever produce a unit with no
++/// runnable ExecStart (and a directory is not an executable).
++fn systemd_quote_exec_arg(field: &str, value: &str, program: bool) -> anyhow::Result<String> {
++    systemd_check_char(field, value, !program)?;
++    if program {
++        if value.ends_with('/') {
++            anyhow::bail!("{field} is a directory, not an executable: {value:?}");
++        }
++        if let Some(ch) = value
++            .chars()
++            .find(|&ch| matches!(ch, '"' | '\'' | '\\' | '\x7f'))
++        {
++            anyhow::bail!(
++                "{field} contains a character systemd refuses in the ExecStart program path (U+{:04X}): {value:?}",
++                ch as u32
++            );
++        }
++    }
++    let mut out = String::with_capacity(value.len() + 2);
++    out.push('"');
++    for ch in value.chars() {
++        match ch {
++            '"' => out.push_str("\\\""),
++            '\\' => out.push_str("\\\\"),
++            '%' => out.push_str("%%"),
++            // $$ collapses to $ in argv, but command->path is not argv.
++            '$' if !program => out.push_str("$$"),
++            '\n' => out.push_str("\\n"),
++            '\r' => out.push_str("\\r"),
++            '\t' => out.push_str("\\t"),
++            _ => out.push(ch),
++        }
++    }
++    out.push('"');
++    Ok(out)
++}
++
++/// Quote one entry for a whitespace-separated path list
++/// (`ReadWritePaths=`). systemd unquotes such lists WITHOUT CUNESCAPE, so
++/// only `\"`/`\\` round-trip and every C0 is rejected. `:` is rejected
++/// too —?an unquoted `src:dst` would silently become a bind pair.
++fn systemd_quote_path_list(field: &str, value: &str) -> anyhow::Result<String> {
++    systemd_check_char(field, value, false)?;
++    if value.contains(':') {
++        anyhow::bail!("{field} must not contain ':' (bind-pair syntax): {value:?}");
++    }
++    let mut out = String::with_capacity(value.len() + 2);
++    out.push('"');
++    for ch in value.chars() {
++        match ch {
++            '"' => out.push_str("\\\""),
++            '\\' => out.push_str("\\\\"),
++            '%' => out.push_str("%%"),
++            _ => out.push(ch),
++        }
++    }
++    out.push('"');
++    Ok(out)
++}
++
++/// Emit a raw single-path setting (`WorkingDirectory=`). systemd takes
++/// the whole rvalue as the path —?it does NOT unquote, so interior
++/// spaces and quotes are legal verbatim and only `%` needs escaping.
++/// All C0, leading/trailing whitespace, `#`, `;`, and a trailing `\`
++/// (line-continuation) are rejected because they cannot be represented.
++fn systemd_raw_path(field: &str, value: &str) -> anyhow::Result<String> {
++    systemd_check_char(field, value, false)?;
++    if value.trim() != value || value.ends_with('\\') {
++        anyhow::bail!(
++            "{field} must not have leading/trailing whitespace or end in a backslash: {value:?}"
++        );
++    }
++    if let Some(ch) = value.chars().find(|&ch| matches!(ch, '#' | ';')) {
++        anyhow::bail!(
++            "{field} contains a character that can start a unit comment/separator (U+{:04X}): {value:?}",
++            ch as u32
++        );
++    }
++    Ok(value.replace('%', "%%"))
++}
++
++/// Generate a systemd unit file for the meow service.
++///
++/// Each interpolated path is emitted per its directive's grammar
++/// (issue #689): `ExecStart=` argv words are quoted and escaped,
++/// `ReadWritePaths=` entries are quoted, and `WorkingDirectory=` is
++/// emitted raw —?systemd does not unquote that setting, so quoting it
++/// would produce a unit it refuses to load.
++///
++/// Returns an error when a path is not absolute/normalized or contains
++/// a character the setting cannot represent.
++pub fn generate_systemd_unit(exe_path: &str, config_path: &str) -> anyhow::Result<String> {
++    systemd_check_absolute("exe_path", exe_path)?;
++    systemd_check_absolute("config_path", config_path)?;
++    let work_dir_raw = std::path::Path::new(config_path)
++        .parent()
++        .unwrap_or(std::path::Path::new("/"))
++        .to_string_lossy()
++        .to_string();
++    if work_dir_raw.is_empty() {
++        anyhow::bail!("config_path has no parent directory: {config_path:?}");
++    }
++
++    let exe = systemd_quote_exec_arg("exe_path", exe_path, true)?;
++    let config = systemd_quote_exec_arg("config_path", config_path, false)?;
++    let work_dir_list = systemd_quote_path_list("work_dir", &work_dir_raw)?;
++    let work_dir_raw = systemd_raw_path("work_dir", &work_dir_raw)?;
++
++    Ok(format!(
++        r#"[Unit]
++Description=meow-rs proxy service
++After=network-online.target
++Wants=network-online.target
++
++[Service]
++Type=simple
++ExecStart={exe} -f {config}
++WorkingDirectory={work_dir_raw}
++Restart=on-failure
++RestartSec=5
++LimitNOFILE=1048576
++# /run/meow, for the file meow-cli finds the controller through;
++# ProtectSystem=strict leaves the rest of /run read-only.
++RuntimeDirectory=meow
++RuntimeDirectoryMode=0700
++
++# Hardening
++NoNewPrivileges=true
++ProtectSystem=strict
++ReadWritePaths={work_dir_list}
++PrivateTmp=true
++
++[Install]
++WantedBy=multi-user.target
++"#,
++    ))
++}
++
++include!("main.rs");
++
++pub fn embed_run(
++    home: &str,
++    mode: &str,
++    config: &[u8],
++    enable_bootstrap_dns: bool,
++) -> Result<(), String> {
++    if mode == "vpn" && enable_bootstrap_dns {
++        let bootstrap = Arc::new(meow_dns::Resolver::new(
++            vec![
++                std::net::SocketAddr::from(([223, 5, 5, 5], 53)),
++                std::net::SocketAddr::from(([8, 8, 8, 8], 53)),
++            ],
++            Vec::new(),
++            meow_common::dns_mode::DnsMode::Normal,
++            Arc::<_>::default(),
++            false,
++            false,
++        ));
++        meow_common::set_host_resolver(Arc::new(meow_dns::ResolverHostHook::new(bootstrap)));
++    }
++
++    std::fs::create_dir_all(home).map_err(|error| format!("create home: {error}"))?;
++    let config_path = std::path::Path::new(home).join("config.yaml");
++    let config_string = if mode == "test" || mode == "preview" {
++        use base64::Engine;
++        Some(base64::engine::general_purpose::STANDARD.encode(config))
++    } else {
++        std::fs::write(&config_path, config).map_err(|error| format!("write config: {error}"))?;
++        None
++    };
++    let args = Args {
++        config: config_path.to_string_lossy().into_owned(),
++        directory: Some(home.to_owned()),
++        test: mode == "test",
++        geodata_mode: false,
++        mihomo_dns_proxy_tags: false,
++        config_string,
++        ext_ui: None,
++        ext_ctl: None,
++        ext_ctl_tls: None,
++        ext_ctl_unix: None,
++        #[cfg(unix)]
++        mihomo_compat: false,
++        ext_ctl_pipe: None,
++        ext_ctl_routing_mark: None,
++        #[cfg(target_os = "linux")]
++        pin_routing_mark: false,
++        secret: None,
++        secret_file: None,
++        post_up: None,
++        post_down: None,
++        age_secret_key: None,
++        no_external_plugins: false,
++        command: None,
++    };
++    run_application(args, &LogTarget::Console, ShutdownSignal::Console, None)
++        .map_err(|error| format!("{error:#}"))
++}
+\ No newline at end of file
+diff --git a/crates/meow-app/src/main.rs b/crates/meow-app/src/main.rs
+index 1cd1284..c597594 100644
+--- a/crates/meow-app/src/main.rs
++++ b/crates/meow-app/src/main.rs
+@@ -50,7 +50,7 @@ fn reclaim_noop_worker() {}
+     clippy::unnecessary_wraps,
+     reason = "returns None on platforms/configs without an allocator reclaim pass"
+ )]
+-fn build_memory_reclaimer() -> Option<meow_app::memory_reclaim::MemoryReclaimer> {
++fn build_memory_reclaimer() -> Option<crate::memory_reclaim::MemoryReclaimer> {
+     #[cfg(all(
+         not(feature = "dhat-heap"),
+         feature = "alloc-mimalloc",
+@@ -61,7 +61,7 @@ fn build_memory_reclaimer() -> Option<meow_app::memory_reclaim::MemoryReclaimer>
+         let after_workers: Option<fn()> = Some(reclaim_glibc_c_heap);
+         #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+         let after_workers: Option<fn()> = None;
+-        Some(meow_app::memory_reclaim::MemoryReclaimer::new(
++        Some(crate::memory_reclaim::MemoryReclaimer::new(
+             reclaim_mimalloc_worker,
+             after_workers,
+         ))
+@@ -73,7 +73,7 @@ fn build_memory_reclaimer() -> Option<meow_app::memory_reclaim::MemoryReclaimer>
+         target_env = "gnu"
+     ))]
+     {
+-        Some(meow_app::memory_reclaim::MemoryReclaimer::new(
++        Some(crate::memory_reclaim::MemoryReclaimer::new(
+             reclaim_noop_worker,
+             Some(reclaim_glibc_c_heap),
+         ))
+@@ -396,7 +396,7 @@ fn install_subscriber_and_log_bridge<S>(subscriber: S) -> Result<()>
+ where
+     S: tracing::Subscriber + Send + Sync + 'static,
+ {
+-    log::set_boxed_logger(Box::new(meow_app::log_sanitizer::SanitizingLogTracer::new()))
++    log::set_boxed_logger(Box::new(crate::log_sanitizer::SanitizingLogTracer::new()))
+         .map_err(|e| anyhow::anyhow!("failed to install the sanitizing log bridge: {e}"))?;
+     tracing::subscriber::set_global_default(subscriber)
+         .map_err(|e| anyhow::anyhow!("failed to install the tracing subscriber: {e}"))?;
+@@ -442,6 +442,7 @@ fn main() -> Result<()> {
+         eprintln!("warning: --ext-ctl-routing-mark is not supported and will be ignored");
+     }
+ 
++    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+     if let Some(cmd) = &args.command {
+         return handle_subcommand(cmd, &args);
+     }
+@@ -1131,9 +1132,11 @@ fn tun_feature_gate(enable: bool) -> Option<&'static str> {
+     (enable && !cfg!(feature = "listener-tun")).then_some("listener-tun")
+ }
+ 
++#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+ mod subcommands;
+ #[cfg(test)]
+ use subcommands::convert_ruleset;
++#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+ use subcommands::handle_subcommand;
+ 
+ /// Compose SocketAddr via IpAddr::parse rather than string formatting so IPv6 literals like `::` don't break.
+@@ -1189,7 +1192,7 @@ async fn run(
+     shutdown: ShutdownSignal,
+     on_ready: Option<ReadyCallback>,
+     early_binding: EarlyOutboundBinding,
+-    reclaimer: Option<meow_app::memory_reclaim::MemoryReclaimer>,
++    reclaimer: Option<crate::memory_reclaim::MemoryReclaimer>,
+     #[cfg(unix)] mihomo_unix: bool,
+ ) -> Result<Option<tokio::sync::MutexGuard<'static, ()>>> {
+     let raw_config = Arc::new(RwLock::new(config.raw.clone()));
+@@ -1257,7 +1260,7 @@ async fn run(
+     let _reclaim_guard = reclaimer.as_ref().map(|r| {
+         r.spawn_scavenger(
+             Arc::downgrade(tunnel.statistics()),
+-            meow_app::memory_reclaim::ScavengerPolicy::default(),
++            crate::memory_reclaim::ScavengerPolicy::default(),
+         )
+     });
+ 
+@@ -1324,7 +1327,7 @@ async fn run(
+         let provider_dialer_registry = config.provider_dialer_registry.clone();
+         let running_listeners = config.listeners.named.clone();
+         tokio::spawn(async move {
+-            meow_app::subscription_refresh::run_loop(
++            crate::subscription_refresh::run_loop(
+                 raw_config,
+                 tunnel,
+                 config_path,
+@@ -1347,7 +1350,7 @@ async fn run(
+         .map(meow_config::resource_cache_dir_for_config_path);
+ 
+     #[cfg(feature = "surge-module-core")]
+-    tokio::spawn(meow_app::module_refresh::run_loop(
++    tokio::spawn(crate::module_refresh::run_loop(
+         Arc::clone(&raw_config),
+         tunnel.clone(),
+         geodata_cache_dir.clone(),
+@@ -1365,7 +1368,7 @@ async fn run(
+         let cache_dir = geodata_cache_dir.clone();
+         let running_listeners = config.listeners.named.clone();
+         tokio::spawn(async move {
+-            meow_app::geodata_fetch::missing_geosite_retry_loop(
++            crate::geodata_fetch::missing_geosite_retry_loop(
+                 geodata,
+                 tunnel,
+                 raw_config,
+@@ -1390,7 +1393,7 @@ async fn run(
+         let cache_dir = geodata_cache_dir;
+         let running_listeners = config.listeners.named.clone();
+         tokio::spawn(async move {
+-            meow_app::geodata_fetch::auto_update_loop(
++            crate::geodata_fetch::auto_update_loop(
+                 geodata,
+                 geo_needs,
+                 tunnel,
+diff --git a/crates/meow-app/src/subcommands.rs b/crates/meow-app/src/subcommands.rs
+index dd0b1a7..1a5a6dc 100644
+--- a/crates/meow-app/src/subcommands.rs
++++ b/crates/meow-app/src/subcommands.rs
+@@ -32,7 +32,7 @@ pub(super) fn handle_subcommand(cmd: &Command, args: &Args) -> Result<()> {
+             sender,
+             target_mac,
+             target_ip,
+-        } => meow_app::arp::send(interface, *sender, target_mac, *target_ip),
++        } => crate::arp::send(interface, *sender, target_mac, *target_ip),
+         Command::Install { config } => {
+             if args.config_string.is_some() {
+                 anyhow::bail!(
+@@ -164,7 +164,7 @@ pub(super) fn convert_ruleset(
+ /// when nothing on the path exists at all, fold `.`/`..` lexically over the
+ /// absolute path. An over-eager result only trips the guard — the safe
+ /// direction. Existing-path-only callers can use the lib crate's
+-/// `meow_app::same_resolved_path` instead (canonicalize-and-compare).
++/// `crate::same_resolved_path` instead (canonicalize-and-compare).
+ pub(super) fn resolved_path(path: &std::path::Path) -> std::path::PathBuf {
+     let mut tail: Vec<std::ffi::OsString> = Vec::new();
+     let mut cursor = path;
+@@ -338,7 +338,7 @@ fn install_service(config_override: Option<&str>, args: &Args) -> Result<()> {
+         cwd.join(config_rel).to_string_lossy().to_string()
+     };
+ 
+-    let unit = meow_app::generate_systemd_unit(&exe_path, &config_path)
++    let unit = crate::generate_systemd_unit(&exe_path, &config_path)
+         .context("failed to generate systemd unit")?;
+ 
+     let service_path = format!("/etc/systemd/system/{SERVICE_NAME}.service");
+@@ -416,7 +416,7 @@ fn service_status() -> Result<()> {
+ // --- macOS launchd user agent ---
+ 
+ #[cfg(target_os = "macos")]
+-use meow_app::LAUNCHD_LABEL;
++use crate::LAUNCHD_LABEL;
+ 
+ #[cfg(target_os = "macos")]
+ fn macos_dirs() -> Result<(std::path::PathBuf, std::path::PathBuf, std::path::PathBuf)> {
+@@ -465,7 +465,7 @@ fn install_service(config_override: Option<&str>, args: &Args) -> Result<()> {
+     // Validate + generate the plist before any fs mutation so a rejected
+     // path leaves nothing behind (issue #677).
+     let dest_config = app_support.join("config.yaml");
+-    let plist = meow_app::generate_launchd_plist(
++    let plist = crate::generate_launchd_plist(
+         &exe_path,
+         &dest_config.display().to_string(),
+         &app_support.display().to_string(),
+@@ -528,7 +528,7 @@ fn uninstall_service() -> Result<()> {
+     // pass as root's home (issue #678).
+     if unsafe { libc::geteuid() } == 0
+         && !std::env::var("HOME").is_ok_and(|home| {
+-            meow_app::same_resolved_path(
++            crate::same_resolved_path(
+                 std::path::Path::new(&home),
+                 std::path::Path::new("/var/root"),
+             )

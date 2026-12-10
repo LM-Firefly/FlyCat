@@ -58,7 +58,6 @@ import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
 import com.github.lmfirefly.flycat.presentation.icon.flycat.FlaskConical
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Github
-import com.github.lmfirefly.flycat.presentation.icon.flycat.GitMerge
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Meta
 import com.github.lmfirefly.flycat.presentation.icon.flycat.ScrollText
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Settings2
@@ -137,7 +136,7 @@ fun SettingPager(mainInnerPadding: PaddingValues) {
     val rootNavigator = LocalNavigator.current
     val detailNavigator = LocalDetailNavigator.current
     val context = LocalContext.current
-    // Phone: push on root navigator. Tablet shell: replace right pane.
+    // 手机：push 到 root navigator。平板 shell：替换右侧面板。
     val openSecondary: (Route) -> Unit = { route ->
         if (detailNavigator != null) {
             detailNavigator.replaceAll(listOf(route))
@@ -184,14 +183,6 @@ fun SettingPager(mainInnerPadding: PaddingValues) {
                         onClick = { openSecondary(Route.NetworkSettings) },
                         startAction = {
                             CircularIcon(imageVector = FlyCat.WifiCog, contentDescription = null)
-                        },
-                    )
-                    ArrowPreference(
-                        title = FlyTxt.Settings.UiSettings.Override,
-                        summary = FlyTxt.Settings.UiSettings.OverrideSummary,
-                        onClick = { openSecondary(Route.Override) },
-                        startAction = {
-                            CircularIcon(imageVector = FlyCat.GitMerge, contentDescription = null)
                         },
                     )
                     ArrowPreference(

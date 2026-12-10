@@ -1,31 +1,17 @@
 From: FlyCat local customization
-Subject: [PATCH] tunnel/statistic: add event-driven traffic push & idle dormancy ticker (smart)
+Subject: [PATCH] tunnel/statistic + adapter: traffic push & dormancy ticker, exit-probe handshake fix (smart)
 
 Add OnJoin/OnLeave/OnTrafficUpdate callbacks to Manager for real-time
 traffic statistics push to the Android layer, and replace the always-on
-1s statistics ticker with the wake/dormancy ticker from the eBPF
-channel's power work: handle() sleeps while idle and is re-armed by
-wakeTraffic() when traffic arrives, so idle periods produce no wakeups.
-Pushes ride the same tick -- fired when traffic flowed or the rate
-changed, including the drop to zero before dormancy -- and lastPushed*
-are atomic.
+1s statistics ticker with the wake/dormancy ticker: handle() sleeps while
+idle and is re-armed by wakeTraffic() when traffic arrives. Regenerated
+against vernesong Alpha after the upstream/Alpha merge adopted atomic
+memory (memory atomic.Uint64 with Load/Store); those hunks and the
+adapter.go BuildWebsocketHandshakeState(uCfg) hunk are dropped because
+upstream already carries them.
 
-Rate-limit updateMemory to one shared RSS sample per second behind a
-mutex and switch the memory field to atomic.Uint64, so dashboard
-polling stops re-sampling RSS per request.
-
-Add InitialUpload/InitialDownload fields to TrackerInfo so consumers
-can compute per-connection traffic deltas without maintaining external
-baselines (B1 design: delta at source); the touched literals are gofmt
-aligned like the eBPF variant. Drive-by: drop a stray blank line at
-EOF left by the upstream tree (gofmt).
-
-This single patch supersedes the former separate idle-dormancy patch:
-the two were an atomic unit (0004's pre-image was 0002's post-image).
-Not needed on the eBPF channel, whose upstream already carries the
-dormancy design.
 diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
-index 69ea5928c..fa2609aa2 100644
+index e4c7a9a..fa2609a 100644
 --- a/tunnel/statistic/manager.go
 +++ b/tunnel/statistic/manager.go
 @@ -1,7 +1,9 @@
@@ -59,7 +45,7 @@ index 69ea5928c..fa2609aa2 100644
 -	uploadTotal   atomic.Int64
 -	downloadTotal atomic.Int64
 -	pid           int32
--	memory        uint64
+-	memory        atomic.Uint64
 +	connections         xsync.Map[string, Tracker]
 +	smartTarget         xsync.Map[string, *xsync.Map[string, bool]]
 +	uploadTemp          atomic.Int64
@@ -116,22 +102,7 @@ index 69ea5928c..fa2609aa2 100644
  }
  
  func (m *Manager) Now() (up int64, down int64) {
-@@ -81,7 +105,7 @@ func (m *Manager) Total() (up, down int64) {
- 
- func (m *Manager) Memory() uint64 {
- 	m.updateMemory()
--	return m.memory
-+	return m.memory.Load()
- }
- 
- func (m *Manager) Snapshot() *Snapshot {
-@@ -94,16 +118,24 @@ func (m *Manager) Snapshot() *Snapshot {
- 		UploadTotal:   m.uploadTotal.Load(),
- 		DownloadTotal: m.downloadTotal.Load(),
- 		Connections:   connections,
--		Memory:        m.memory,
-+		Memory:        m.memory.Load(),
- 	}
+@@ -99,6 +123,14 @@ func (m *Manager) Snapshot() *Snapshot {
  }
  
  func (m *Manager) updateMemory() {
@@ -146,12 +117,6 @@ index 69ea5928c..fa2609aa2 100644
  	stat, err := memory.GetMemoryInfo(m.pid)
  	if err != nil {
  		return
- 	}
--	m.memory = stat.RSS
-+	m.memory.Store(stat.RSS)
- }
- 
- func (m *Manager) ResetStatistic() {
 @@ -113,14 +145,57 @@ func (m *Manager) ResetStatistic() {
  	m.downloadTemp.Store(0)
  	m.downloadBlip.Store(0)
@@ -221,7 +186,7 @@ index 69ea5928c..fa2609aa2 100644
  }
 -
 diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
-index 3172210db..56c942734 100644
+index 3172210..56c9427 100644
 --- a/tunnel/statistic/tracker.go
 +++ b/tunnel/statistic/tracker.go
 @@ -48,6 +48,8 @@ type TrackerInfo struct {

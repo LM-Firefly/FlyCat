@@ -1,0 +1,38 @@
+diff --git a/src/runtime/vgetrandom_linux.go b/src/runtime/vgetrandom_linux.go
+index 5e755dc..4cf62d0 100644
+--- a/src/runtime/vgetrandom_linux.go
++++ b/src/runtime/vgetrandom_linux.go
+@@ -7,7 +7,6 @@
+ package runtime
+ 
+ import (
+-	"internal/cpu"
+ 	"internal/goexperiment"
+ 	"unsafe"
+ )
+@@ -48,7 +47,11 @@ func vgetrandomGetState() uintptr {
+ 	lock(&vgetrandomAlloc.statesLock)
+ 	if len(vgetrandomAlloc.states) == 0 {
+ 		num := uintptr(numCPUStartup) // Just a reasonable size hint to start.
+-		stateSizeCacheAligned := (vgetrandomAlloc.stateSize + cpu.CacheLineSize - 1) &^ (cpu.CacheLineSize - 1)
++		// Round up to a multiple of 256 (>= any cache line and a divisor of 4KiB) so a state
++		// never straddles a 4KiB boundary. Some kernels ship a vDSO whose page-straddle
++		// check uses a 4KiB page size even when the runtime page size is larger and reject
++		// a straddling state with -EFAULT; crypto/rand treats that as fatal (see #66821).
++		stateSizeCacheAligned := (vgetrandomAlloc.stateSize + 255) &^ 255
+ 		allocSize := (num*stateSizeCacheAligned + physPageSize - 1) &^ (physPageSize - 1)
+ 		num = (physPageSize / stateSizeCacheAligned) * (allocSize / physPageSize)
+ 		p, err := mmap(nil, allocSize, vgetrandomAlloc.mmapProt, vgetrandomAlloc.mmapFlags, -1, 0)
+@@ -124,5 +127,11 @@ func vgetrandom(p []byte, flags uint32) (ret int, supported bool) {
+ 		}
+ 		mp.vgetrandomState = state
+ 	}
+-	return vgetrandom1(unsafe.SliceData(p), uintptr(len(p)), flags, mp.vgetrandomState, vgetrandomAlloc.stateSize), true
++	ret = vgetrandom1(unsafe.SliceData(p), uintptr(len(p)), flags, mp.vgetrandomState, vgetrandomAlloc.stateSize)
++	if ret < 0 {
++		// The vDSO rejected the call. Fall back to the kernel getrandom(2) instead of
++		// surfacing a raw errno to crypto/rand, which fatals on any error (#66821).
++		return 0, false
++	}
++	return ret, true
+ }

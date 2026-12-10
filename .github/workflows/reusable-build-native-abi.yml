@@ -6,12 +6,14 @@ on:
       channel:
         required: true
         type: string
-      kernel_channel:
-        required: true
-        type: string
       abi:
         required: true
         type: string
+      # 所有通道统一产出 mihomo 核心（libmihomocore.so，Shell ABI v3）+ Rust override。
+      kernel_channel:
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -41,17 +43,15 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-download-base-url: 'https://github.com/MetaCubeX/go/releases/download/build'
-          go-version: '1.27'
+          go-version: '1.28'
 
       - name: Setup Rust
-        # nightly + rust-src: the rust build uses -Zbuild-std and
-        # -Cpanic=immediate-abort to shrink liboverride.so (~18%), see
-        # RustBuilder in scripts/native-build.main.kts.
+        # 浮动 nightly（2026-12-29 复验：cargo test/clippy + 4 ABI liboverride.so 全过）。
         uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
         with:
-          toolchain: nightly
+          toolchain: "nightly"
           targets: armv7-linux-androideabi,aarch64-linux-android,i686-linux-android,x86_64-linux-android
-          components: rust-src, clippy
+          components: clippy
 
       - name: Cache Rust
         uses: actions/cache@v6
@@ -109,6 +109,18 @@ jobs:
           chmod +x scripts/sync-kernel.sh
           ./scripts/sync-kernel.sh "${{ inputs.kernel_channel }}"
 
+      # boring-sys build 脚本找 "ERR_LIB_SSL:"（无空格）失败时回退 _bindgen_ty_1，
+      # 而 bindgen 实际写出 "ERR_LIB_SSL : _bindgen_ty_N"（N 随 ABI 变）→ E0432
+      # （run 52737345563：concord 除 arm64 外三个 ABI 全挂）。必须在适配器目录
+      # fetch（对齐构建解析的 lock 版本，KB 轮5 教训）后再 patch registry 源码。
+      # 条件对齐 Kernel-Builder：clash-rs 依赖树不含 boring-sys，跑脚本会因找不到源而失败。
+      - name: Fix boring-sys ErrLib alias
+        if: inputs.kernel_channel == 'concord' || inputs.kernel_channel == 'meow-rs'
+        run: |
+          set -eu
+          (cd "lib/native/adapters/${{ inputs.kernel_channel }}" && cargo fetch)
+          python3 scripts/boring_sys_fix.py
+
       - name: Verify Rust sources
         run: test -f lib/native/rust/Cargo.toml
 
@@ -124,14 +136,28 @@ jobs:
           ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
           ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/30.0.16248370
-        run: kotlin scripts/native-build.main.kts --go --rust
+          KERNEL_CHANNEL: ${{ inputs.kernel_channel }}
+        # mihomo 通道（alpha/meta/smart）走 --go 产出 libmihomocore.so；
+        # Rust 运行时通道（concord/clash-rs/meow-rs）不同步 lib/mihomo/mihomo，
+        # 改用 --runtime <id> 由 AdapterBuilder 产出同名 Shell ABI v3 产物。
+        run: |
+          case "${KERNEL_CHANNEL}" in
+            concord|clash-rs|meow-rs)
+              kotlin scripts/native-build.main.kts --runtime "${KERNEL_CHANNEL}" --rust --shell --compat
+              ;;
+            *)
+              kotlin scripts/native-build.main.kts --go --rust --shell --compat
+              ;;
+          esac
 
       - name: Verify native outputs
         shell: bash
         run: |
           set -eu
           test -f "jniLibs/${{ inputs.abi }}/libmihomo.so"
+          test -f "jniLibs/${{ inputs.abi }}/libcompat.so"
           test -f "jniLibs/${{ inputs.abi }}/liboverride.so"
+          test -f "jniLibs/${{ inputs.abi }}/libmihomocore.so"
 
       - name: Upload ABI artifact
         uses: actions/upload-artifact@v7
@@ -139,6 +165,8 @@ jobs:
           name: native-${{ inputs.channel }}-${{ inputs.abi }}
           path: |
             jniLibs/${{ inputs.abi }}/libmihomo.so
+            jniLibs/${{ inputs.abi }}/libcompat.so
+            jniLibs/${{ inputs.abi }}/libmihomocore.so
             jniLibs/${{ inputs.abi }}/liboverride.so
           if-no-files-found: error
 
