@@ -41,6 +41,15 @@ abstract class BuildSoPayloadTask : DefaultTask() {
         }
     }
     companion object {
-        val BOOTSTRAP_LIBRARIES = setOf("libprivkitstarter.so")
+        // libcompat.so 是经 System.loadLibrary 加载的进程外桥接，
+        // libmihomo.so 是被它 fork+exec 的 PIE 可执行文件，因此两者必须保持
+        // 原始 ELF 文件而非 XZ 负载。（libc++_shared.so 已移除：没有任何已发布 .so
+        // 依赖它——已通过对内置集与四个下载的运行时内核的 DT_NEEDED 验证；
+        // 那是旁载 libconcord 时代的残留。）
+        val BOOTSTRAP_LIBRARIES = setOf(
+            "libprivkitstarter.so",
+            "libcompat.so",
+            "libmihomo.so",
+        )
     }
 }

@@ -73,7 +73,9 @@ data class Proxy(
         const val Unknown = "Unknown"
 
         val groupTypes = setOf(Relay, Selector, Fallback, URLTest, LoadBalance, Smart)
-        val manuallySelectable = setOf(Selector, URLTest, Fallback)
+        val manuallySelectable = setOf(Selector, URLTest, Fallback, Smart)
+        /** 支持强制固定（pin）的组类型：内核以 `fixed` 字段回报手动选择。 */
+        val pinnable = setOf(URLTest, Fallback, Smart)
     }
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {

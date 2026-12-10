@@ -34,6 +34,7 @@ android {
 }
 
 room3 {
+    // Room3 schema 导出到 data/schemas/，并随仓库提交
     schemaDirectory("$projectDir/schemas")
 }
 
@@ -45,6 +46,7 @@ dependencies {
     api(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.guava)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.client.content.negotiation)

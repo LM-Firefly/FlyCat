@@ -28,7 +28,7 @@ public data class FlyStrings(
     public val Util: FlyStrings_Util,
 )
 
-// ==================== About ====================
+// ==================== 关于 ====================
 
 public data class FlyStrings_About_App(
     public val VersionLoading: String,
@@ -57,7 +57,7 @@ public data class FlyStrings_About(
     public val Copyright: String,
 )
 
-// ==================== AccessControl ====================
+// ==================== 访问控制 ====================
 
 public data class FlyStrings_AccessControl_Search(
     public val Placeholder: String,
@@ -112,7 +112,7 @@ public data class FlyStrings_AccessControl(
     public val Button: FlyStrings_AccessControl_Button,
 )
 
-// ==================== AppSettings ====================
+// ==================== 应用设置 ====================
 
 public data class FlyStrings_AppSettings_Section(
     public val Behavior: String,
@@ -313,6 +313,7 @@ public data class FlyStrings_AppSettings_Network(
     public val UpdateChannelStable: String,
     public val UpdateChannelPre: String,
     public val UpdateChannelSmart: String,
+    public val UpdateChannelConcord: String,
     public val AutoCheckAppUpdateTitle: String,
     public val AutoCheckAppUpdateSummary: String,
     public val CustomUserAgentTitle: String,
@@ -354,7 +355,7 @@ public data class FlyStrings_AppSettings(
     public val Button: FlyStrings_AppSettings_Button,
 )
 
-// ==================== Component ====================
+// ==================== 组件 ====================
 
 public data class FlyStrings_Component_ProfileCard(
     public val Update: String,
@@ -547,7 +548,7 @@ public data class FlyStrings_Component(
     public val Editor: FlyStrings_Component_Editor,
 )
 
-// ==================== Connection ====================
+// ==================== 连接 ====================
 
 public data class FlyStrings_Connection_Tab(
     public val Active: String,
@@ -622,7 +623,7 @@ public data class FlyStrings_Connection(
     public val Topology: FlyStrings_Connection_Topology,
 )
 
-// ==================== Editor ====================
+// ==================== 编辑器 ====================
 
 public data class FlyStrings_Editor_JsonDiagnostic(
     public val FormatError: String,
@@ -639,7 +640,7 @@ public data class FlyStrings_Editor(
     public val JsonDiagnostic: FlyStrings_Editor_JsonDiagnostic,
 )
 
-// ==================== Feature ====================
+// ==================== 功能 ====================
 
 public data class FlyStrings_Feature_ServiceStatus(
     public val Section: String,
@@ -724,7 +725,7 @@ public data class FlyStrings_Feature(
     public val SubStore: FlyStrings_Feature_SubStore,
 )
 
-// ==================== Home ====================
+// ==================== 主页 ====================
 
 public data class FlyStrings_Home_Message(
     public val ConfigSwitched: String,
@@ -819,7 +820,7 @@ public data class FlyStrings_Home(
     public val PreviewGuide: FlyStrings_Home_PreviewGuide,
 )
 
-// ==================== Log ====================
+// ==================== 日志 ====================
 
 public data class FlyStrings_Log_Action(
     public val StopRecording: String,
@@ -907,7 +908,7 @@ public data class FlyStrings_Log(
     public val App: FlyStrings_Log_App,
 )
 
-// ==================== MetaFeature ====================
+// ==================== Meta 功能 ====================
 
 public data class FlyStrings_MetaFeature_Section(
     public val ConnectionAndTraffic: String,
@@ -1039,7 +1040,7 @@ public data class FlyStrings_MetaFeature(
     public val WebDav: FlyStrings_MetaFeature_WebDav,
 )
 
-// ==================== NetworkSettings ====================
+// ==================== 网络设置 ====================
 
 public data class FlyStrings_NetworkSettings_Section(
     public val VpnOptions: String,
@@ -1056,6 +1057,9 @@ public data class FlyStrings_NetworkSettings_Advanced(
 
 public data class FlyStrings_NetworkSettings_Kernel(
     public val ActiveTitle: String,
+    public val ControlChannelTitle: String,
+    public val ControlChannelIpcFirst: String,
+    public val ControlChannelHttp: String,
     public val RefreshTitle: String,
     public val CustomTitle: String,
     public val CustomMethodTitle: String,
@@ -1064,6 +1068,7 @@ public data class FlyStrings_NetworkSettings_Kernel(
     public val CustomUrlLabel: String,
     public val CustomChooseFile: String,
     public val BundledAlpha: String,
+    public val BundledConcord: String,
     public val RestartHint: String,
     public val RestartDialogTitle: String,
     public val RestartDialogMessage: String,
@@ -1085,11 +1090,6 @@ public data class FlyStrings_NetworkSettings_RunMode(
     public val EbpfTitle: String,
     public val EbpfSummary: String,
     public val SectionSummary: String,
-)
-
-public data class FlyStrings_NetworkSettings_EbpfOptions(
-    public val BypassCnTitle: String,
-    public val BypassCnSummary: String,
 )
 
 public data class FlyStrings_NetworkSettings_VpnOptions(
@@ -1186,7 +1186,6 @@ public data class FlyStrings_NetworkSettings(
     public val Advanced: FlyStrings_NetworkSettings_Advanced,
     public val Kernel: FlyStrings_NetworkSettings_Kernel,
     public val RunMode: FlyStrings_NetworkSettings_RunMode,
-    public val EbpfOptions: FlyStrings_NetworkSettings_EbpfOptions,
     public val VpnOptions: FlyStrings_NetworkSettings_VpnOptions,
     public val ProxyOptions: FlyStrings_NetworkSettings_ProxyOptions,
     public val RootTun: FlyStrings_NetworkSettings_RootTun,
@@ -1194,7 +1193,7 @@ public data class FlyStrings_NetworkSettings(
     public val WifiAutomation: FlyStrings_NetworkSettings_WifiAutomation,
 )
 
-// ==================== Onboarding ====================
+// ==================== 引导 ====================
 
 public data class FlyStrings_Onboarding_Navigation(
     public val Back: String,
@@ -1287,7 +1286,7 @@ public data class FlyStrings_Onboarding(
     public val Sheet: FlyStrings_Onboarding_Sheet,
 )
 
-// ==================== OpenSourceLicenses ====================
+// ==================== 开源许可 ====================
 
 public data class FlyStrings_OpenSourceLicenses_LicenseSheet(
     public val NoContent: String,
@@ -1311,6 +1310,7 @@ public data class FlyStrings_Override_BuiltIn(
     public val AddDirectRules: String,
     public val PuddingDog: String,
     public val Acl4ssrOnlineFull: String,
+    public val EbpfListener: String,
     public val CopyName: String,
 )
 
@@ -1431,7 +1431,7 @@ public data class FlyStrings_Override(
     public val Label: FlyStrings_Override_Label,
 )
 
-// ==================== ProfilesPage ====================
+// ==================== 配置文件页 ====================
 
 public data class FlyStrings_ProfilesPage_Action(
     public val UpdateAll: String,
@@ -1586,7 +1586,7 @@ public data class FlyStrings_ProfilesPage(
     public val AgeKey: FlyStrings_ProfilesPage_AgeKey,
 )
 
-// ==================== ProfilesVM ====================
+// ==================== 配置文件 ViewModel ====================
 
 public data class FlyStrings_ProfilesVM_Message(
     public val ProfileAdded: String,
@@ -1615,7 +1615,7 @@ public data class FlyStrings_ProfilesVM(
     public val Error: FlyStrings_ProfilesVM_Error,
 )
 
-// ==================== Providers ====================
+// ==================== Provider ====================
 
 public data class FlyStrings_Providers_Action(
     public val UpdateAll: String,
@@ -1679,7 +1679,7 @@ public data class FlyStrings_Providers(
     public val ProviderPath: String,
 )
 
-// ==================== Proxy ====================
+// ==================== 代理 ====================
 
 public data class FlyStrings_Proxy_Mode(
     public val Direct: String,
@@ -1748,7 +1748,7 @@ public data class FlyStrings_Proxy(
     public val DisplayMode: FlyStrings_Proxy_DisplayMode,
 )
 
-// ==================== Rules ====================
+// ==================== 规则 ====================
 
 public data class FlyStrings_Rules_Label(
     public val Proxy: String,
@@ -1778,7 +1778,7 @@ public data class FlyStrings_Rules(
     public val Empty: FlyStrings_Rules_Empty,
 )
 
-// ==================== Service ====================
+// ==================== 服务 ====================
 
 public data class FlyStrings_Service_Notification(
     public val Running: String,
@@ -1804,7 +1804,7 @@ public data class FlyStrings_Service(
     public val Tile: FlyStrings_Service_Tile,
 )
 
-// ==================== Settings ====================
+// ==================== 设置 ====================
 
 public data class FlyStrings_Settings_Section(
     public val UiSettings: String,
@@ -1851,11 +1851,26 @@ public data class FlyStrings_Settings(
     public val RemoteController: FlyStrings_Settings_RemoteController,
 )
 
-// ==================== TrafficStatistics ====================
+// ==================== 流量统计 ====================
 
 public data class FlyStrings_TrafficStatistics_TimeRange(
     public val Today: String,
     public val Week: String,
+)
+
+public data class FlyStrings_TrafficStatistics_Period(
+    public val Day: String,
+    public val Week: String,
+    public val Month: String,
+)
+
+public data class FlyStrings_TrafficStatistics_Range(
+    public val Today: String,
+    public val Yesterday: String,
+    public val ThisWeek: String,
+    public val LastWeek: String,
+    public val ThisMonth: String,
+    public val LastMonth: String,
 )
 
 public data class FlyStrings_TrafficStatistics_Summary(
@@ -1883,6 +1898,9 @@ public data class FlyStrings_TrafficStatistics_Section(
     public val Traffic: String,
     public val PerAppTraffic: String,
     public val EmptyApps: String,
+    public val RouteTraffic: String,
+    public val DomainTraffic: String,
+    public val LargestShown: String,
 )
 
 public data class FlyStrings_TrafficStatistics_Metric(
@@ -1902,6 +1920,8 @@ public data class FlyStrings_TrafficStatistics(
     public val Title: String,
     public val EntrySummary: String,
     public val TimeRange: FlyStrings_TrafficStatistics_TimeRange,
+    public val Period: FlyStrings_TrafficStatistics_Period,
+    public val Range: FlyStrings_TrafficStatistics_Range,
     public val Summary: FlyStrings_TrafficStatistics_Summary,
     public val Donut: FlyStrings_TrafficStatistics_Donut,
     public val Sort: FlyStrings_TrafficStatistics_Sort,
@@ -1911,7 +1931,7 @@ public data class FlyStrings_TrafficStatistics(
     public val Buckets: FlyStrings_TrafficStatistics_Buckets,
 )
 
-// ==================== Util ====================
+// ==================== 工具 ====================
 
 public data class FlyStrings_Util_Error(
     public val UnknownError: String,

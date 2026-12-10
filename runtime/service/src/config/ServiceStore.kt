@@ -22,6 +22,7 @@
 package com.github.lmfirefly.flycat.runtime.service.config
 
 import com.github.lmfirefly.flycat.core.contract.ServiceStateReader
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
 import com.tencent.mmkv.MMKV
 import kotlinx.serialization.json.Json
@@ -91,6 +92,9 @@ class ServiceStore : ServiceStateReader {
         to = { it?.toString() ?: "" },
     )
 
+    /** 外置内核控制器通道偏好；与 `NetworkSettingsStore.controlChannel` 同键同格式（enumFlow 存 `name`）。 */
+    val controlChannel: ControlChannel get() = readEnum("controlChannel", ControlChannel.IpcFirst)
+
     var bypassPrivateNetwork: Boolean get() = readBoolean(
         newKey = "bypassPrivateNetwork",
         legacyKey = "bypass_private_network",
@@ -142,8 +146,6 @@ class ServiceStore : ServiceStateReader {
         networkSettings.encode("dnsHijack", value)
         store.provider.setBoolean("dns_hijacking", value)
     }
-
-    val ebpfBypassCn: Boolean get() = readBoolean(newKey = "ebpfBypassCn", legacyKey = "ebpf_bypass_cn", defaultValue = false)
 
     var systemProxy: Boolean get() = readBoolean(newKey = "systemProxy", legacyKey = "system_proxy", defaultValue = true)
     set(value) {
@@ -272,7 +274,7 @@ class ServiceStore : ServiceStateReader {
     var showTrafficNotification by
         store.boolean(key = "show_traffic_notification", defaultValue = true)
 
-    // All modes: drop the user override chain. Root Tun additionally skips mode geometry injection and compiler runtime patches (skipRuntimePatches).
+    // 所有模式：丢弃用户 override 链并以透传运行（源字节保持权威）。
     var disableAllOverride: Boolean
         get() = readBoolean("disableAllOverride", "disable_all_override", false)
         set(value) {

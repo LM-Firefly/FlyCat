@@ -1,0 +1,82 @@
+diff --git a/crates/controller/src/lib.rs b/crates/controller/src/lib.rs
+index e29b425..5082e7c 100644
+--- a/crates/controller/src/lib.rs
++++ b/crates/controller/src/lib.rs
+@@ -109,7 +109,39 @@ async fn run(
+             );
+         }
+     }
+-    let routes = Arc::new(Routes {
++    serve_connections(control, || listener.accept(), (settings, in_force), sessions).await
++}
++
++/// The embedding host owns this private socket, independently of the TCP address.
++#[cfg(unix)]
++pub async fn serve_unix(control: Arc<Control>, listener: tokio::net::UnixListener) {
++    let mut settings = control.external_controller();
++    loop {
++        let current = settings.borrow_and_update().clone();
++        let tracker = TaskTracker::new();
++        let ended = CancellationToken::new();
++        let sessions = Tasks::current(tracker.clone(), ended.clone());
++        let bound = (Arc::new(current), settings.clone());
++        tokio::select! {
++            never = serve_connections(control.clone(), || listener.accept(), bound, sessions) => match never {},
++            changed = settings.changed() => if changed.is_err() { return; },
++        }
++        ended.cancel();
++        tracker.close();
++        tracker.wait().await;
++    }
++}
++
++async fn serve_connections<S, A, F>(
++    control: Arc<Control>,
++    accept_socket: impl Fn() -> F,
++    (settings, in_force): (Arc<ControllerSettings>, watch::Receiver<ControllerSettings>),
++    sessions: Tasks,
++) -> Infallible
++where
++    F: std::future::Future<Output = io::Result<(S, A)>>,
++    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
++{    let routes = Arc::new(Routes {
+         ui: settings
+             .external_ui
+             .clone()
+@@ -122,7 +154,7 @@ async fn run(
+         let Ok(slot) = slots.clone().acquire_owned().await else {
+             unreachable!("the semaphore is never closed");
+         };
+-        let (socket, _) = listener.accept().await?;
++        let (socket, _) = accept_socket().await?;
+         Ok(Guarded::new(socket, Some(Arc::new(slot))))
+     };
+     concord_platform::accept_loop("external controller", accept, |socket| {
+@@ -144,6 +176,7 @@ async fn run(
+         });
+     })
+     .await
++
+ }
+ 
+ /// `bound` is what the listener was opened for.
+diff --git a/crates/embed/src/lib.rs b/crates/embed/src/lib.rs
+index 4581ee2..4202dc2 100644
+--- a/crates/embed/src/lib.rs
++++ b/crates/embed/src/lib.rs
+@@ -97,6 +97,15 @@ impl Core {
+         Ok((core, platform))
+     }
+ 
++    #[cfg(unix)]
++    pub fn listen_unix(&self, path: &str) -> io::Result<()> {
++        let _entered = self._runtime.enter();
++        let listener = tokio::net::UnixListener::bind(path)?;
++        self._runtime
++            .spawn(concord_controller::serve_unix(self.control.clone(), listener));
++        Ok(())
++    }
++
+     pub fn hub(&self) -> &Arc<Hub> {
+         &self.hub
+     }

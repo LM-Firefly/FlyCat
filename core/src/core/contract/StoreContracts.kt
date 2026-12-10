@@ -31,10 +31,10 @@ import com.github.lmfirefly.flycat.core.model.UpdateProvidersResult
 import com.github.lmfirefly.flycat.core.model.UpdateSource
 import com.github.lmfirefly.flycat.core.model.backup.BackupRestoreStrategy
 import com.github.lmfirefly.flycat.core.model.profile.LinkOpenMode
-import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficUsage
-import com.github.lmfirefly.flycat.core.model.traffic.DailyTraffic
-import com.github.lmfirefly.flycat.core.model.traffic.StatisticsTimeRange
-import com.github.lmfirefly.flycat.core.model.traffic.TimeSlotTraffic
+import com.github.lmfirefly.flycat.core.model.traffic.UsageDimension
+import com.github.lmfirefly.flycat.core.model.traffic.UsageItem
+import com.github.lmfirefly.flycat.core.model.traffic.UsageRank
+import com.github.lmfirefly.flycat.core.model.traffic.UsageSum
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.JsonObject
 
-/** Read-only contract for app update settings. */
+/** 应用更新设置的只读契约。 */
 interface UpdateSettings {
     val updateSourceKey: Preference<String>
     val autoCheckAppUpdate: Preference<Boolean>
@@ -52,38 +52,63 @@ interface UpdateSettings {
     fun setSelectedSource(source: UpdateSource) { updateSourceKey.set(source.key) }
 }
 
-/** Read-only contract for app identity resolution. */
+/** 应用身份解析的只读契约。 */
 interface AppIdentityReader {
     fun resolve(metadata: JsonObject): AppIdentity
     companion object { const val UNKNOWN_APP_NAME = "\u672a\u77e5\u5e94\u7528" }
 }
 
-/** Read-only contract for network info monitoring. */
+/** 网络信息监控的只读契约。 */
 interface NetworkInfoReader {
     fun triggerRefresh()
     fun startIpMonitoring(isProxyActiveFlow: Flow<Boolean>, externalRefreshFlow: Flow<Unit> = emptyFlow()): Flow<IpMonitoringState>
 }
 
-/** Read/write contract for app log buffer settings. */
+/** 应用日志缓冲设置的读写契约。 */
 interface AppLogSettings {
     var minLogLevel: Int
 }
 
-/** Read/write contract for traffic statistics. */
+/** 流量统计的读写契约。 */
 interface TrafficStatisticsRepository {
-    fun getAppUsagesFlow(range: StatisticsTimeRange): Flow<List<AppTrafficUsage>>
-    fun getTimeSlotTrafficFlow(range: StatisticsTimeRange): Flow<List<TimeSlotTraffic>>
-    fun getDailyTrafficFlow(range: StatisticsTimeRange): Flow<List<DailyTraffic>>
-    suspend fun getAppUsagesSorted(range: StatisticsTimeRange): List<AppTrafficUsage>
+    /** 台账里是否已有任何记录（用于「未开启/无数据」空状态）。 */
+    fun recordedFlow(): Flow<Boolean>
+
+    /** 某天 24 小时的柱状图数据。 */
+    fun hourSumsFlow(day: Long): Flow<Map<Int, UsageSum>>
+
+    /** 区间内按天的柱状图数据。 */
+    fun daySumsFlow(from: Long, to: Long): Flow<Map<Long, UsageSum>>
+
+    fun sumRangeFlow(from: Long, to: Long): Flow<UsageSum>
+
+    /** 单个维度名字（应用/域名/节点）内的汇总。 */
+    fun itemSumFlow(item: UsageItem, from: Long, to: Long): Flow<UsageSum>
+
+    /**
+     * 维度排行；[within] 非空时先按该维度筛选（例如「Chrome 之下的域名」）。
+     * [limit] 为 0 表示不限制。
+     */
+    fun rankingFlow(
+        dimension: UsageDimension,
+        from: Long,
+        to: Long,
+        within: UsageItem? = null,
+        limit: Int = 0,
+    ): Flow<List<UsageRank>>
+
+    /** 区间内该维度的去重名字数。 */
+    fun nameCountFlow(dimension: UsageDimension, from: Long, to: Long): Flow<Int>
+
     fun clearAll()
 }
 
-/** Lifecycle contract for the traffic statistics collector. */
+/** 流量统计采集器的生命周期契约。 */
 interface TrafficCollectorContract : java.io.Closeable {
     fun stop()
 }
 
-/** Read/write contract for provider management. */
+/** Provider 管理的读写契约。 */
 interface ProvidersRepository {
     suspend fun queryProviders(): Result<List<Provider>>
     suspend fun updateProvider(provider: Provider): Result<Unit>
@@ -91,7 +116,7 @@ interface ProvidersRepository {
     suspend fun uploadProviderFile(context: Any, provider: Provider, uri: Any, maxBytes: Long = 5 * 1024 * 1024): Result<Unit>
 }
 
-/** Read/write contract for Sub-Store feature settings. */
+/** Sub-Store 功能设置的读写契约。 */
 interface SubStoreSettings {
     val allowLanAccess: Preference<Boolean>
     val backendPort: Preference<Int>
@@ -103,7 +128,7 @@ interface SubStoreSettings {
     val subStoreAutoCloseModeOrdinal: Preference<Int>
 }
 
-/** Read/write contract for log management. */
+/** 日志管理的读写契约。 */
 interface LogStoreReader {
     val isRecordingState: StateFlow<Boolean>
     val logDir: java.io.File
@@ -123,18 +148,18 @@ interface LogStoreReader {
     suspend fun deleteAllLogs()
 }
 
-/** Provides Sub-Store data paths and lifecycle control for backup/restore. */
+/** 为备份/恢复提供 Sub-Store 数据路径与生命周期控制。 */
 interface SubStoreBackupSupport {
     val dataDir: File
     fun stopService(context: android.content.Context)
 }
 
-/** Provides navigation events from Sub-Store (e.g. open a URL). */
+/** 提供来自 Sub-Store 的导航事件（例如打开 URL）。 */
 interface SubStoreNavigationHandler {
     val openUrlEvents: SharedFlow<String>
 }
 
-/** Contract for backup export/restore operations. */
+/** 备份导出/恢复操作的契约。 */
 interface BackupDataSource {
     suspend fun exportBackup(output: OutputStream)
     suspend fun restoreBackup(input: InputStream, strategy: BackupRestoreStrategy = BackupRestoreStrategy.Overwrite)
@@ -142,8 +167,8 @@ interface BackupDataSource {
 }
 
 /**
- * Generic key-value cache contract for feature-level caching needs.
- * Implementations should live in the `:data` module (e.g. backed by MMKV).
+ * 面向功能级缓存需求的通用键值缓存契约。
+ * 实现应位于 `:data` 模块（例如基于 MMKV）。
  */
 interface KeyValueCache {
     fun getString(key: String): String?

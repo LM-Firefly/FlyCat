@@ -74,7 +74,7 @@ See [ThirdParty](ThirdParty.md) for the third-party libraries used in this proje
 
 FlyCat does not use Git submodules. A clean checkout needs the mihomo source and generated assets before Gradle can build the app.
 
-1. Install **OpenJDK 26**, **Android SDK 37**, **NDK 30.0.16248370**, **CMake 3.22.1**, **Kotlin CLI**, **Go 1.27**, **Rust nightly**, Git, and `patch`.
+1. Install **OpenJDK 26**, **Android SDK 37**, **NDK 30.0.16248370**, **CMake 3.22.1**, **Kotlin CLI**, **Go 1.28**, **Rust nightly**, Git, and `patch`.
 
    ```bash
    sdkmanager "platforms;android-37" "ndk;30.0.16248370" "cmake;3.22.1"
@@ -87,17 +87,17 @@ FlyCat does not use Git submodules. A clean checkout needs the mihomo source and
    # ndk.dir=/path/to/android-sdk/ndk/30.0.16248370
    ```
 
-3. Fetch the mihomo source. Available channels are `alpha`, `meta`, and `smart`.
+3. Fetch the kernel source. Available channels are `alpha`, `meta`, `smart` (mihomo), plus `concord`, `clash-rs`, and `meow-rs` (Rust kernels).
 
    ```bash
    chmod +x scripts/sync-kernel.sh
    ./scripts/sync-kernel.sh alpha
    ```
 
-4. Prepare Rust:
+4. Prepare Rust (floating nightly):
 
    ```bash
-   rustup toolchain install nightly --component rust-src
+   rustup toolchain install nightly --component clippy
    rustup target add --toolchain nightly \
      armv7-linux-androideabi \
      aarch64-linux-android \

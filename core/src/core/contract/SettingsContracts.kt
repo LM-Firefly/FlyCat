@@ -26,6 +26,7 @@ import com.github.lmfirefly.flycat.core.model.AccessControlMode
 import com.github.lmfirefly.flycat.core.model.AppBackgroundStyle
 import com.github.lmfirefly.flycat.core.model.AppColorTheme
 import com.github.lmfirefly.flycat.core.model.AppLanguage
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.NotificationLineContent
 import com.github.lmfirefly.flycat.core.model.ThemeMode
 import com.github.lmfirefly.flycat.core.model.WifiAutomationFallbackAction
@@ -35,9 +36,10 @@ import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunStack
 import kotlinx.coroutines.flow.SharedFlow
 
-/** Contract for network settings consumed by runtime and feature modules. */
+/** 供 runtime 与 feature 模块消费的网络设置契约。 */
 interface NetworkSettingsReader {
     val runMode: Preference<RunMode>
+    val controlChannel: Preference<ControlChannel>
     val bypassPrivateNetwork: Preference<Boolean>
     val dnsHijack: Preference<Boolean>
     val allowBypass: Preference<Boolean>
@@ -63,15 +65,14 @@ interface NetworkSettingsReader {
     val wifiAutomationEnabled: Preference<Boolean>
     val wifiAutomationLocationRequested: Preference<Boolean>
     val wifiAutomationRules: Preference<List<WifiAutomationRule>>
-    val ebpfBypassCn: Preference<Boolean>
     val wifiAutomationOtherWifiAction: Preference<WifiAutomationFallbackAction>
     val wifiAutomationNoWifiAction: Preference<WifiAutomationFallbackAction>
-    // Empty string means "do not switch" when the corresponding fallback action is Start.
+    // 当对应的回退动作为 Start 时，空字符串表示「不切换」。
     val wifiAutomationOtherWifiProfileUuid: Preference<String>
     val wifiAutomationNoWifiProfileUuid: Preference<String>
 }
 
-/** Contract for app settings consumed by runtime and feature modules. */
+/** 供 runtime 与 feature 模块消费的应用设置契约。 */
 interface AppSettingsReader {
     val automaticRestart: Preference<Boolean>
     val autoUpdateCurrentProfileOnStart: Preference<Boolean>
@@ -121,7 +122,7 @@ interface AppSettingsReader {
     val webDav: WebDavSettingsReader
 }
 
-/** Read/write contract for WebDAV backup settings. */
+/** WebDAV 备份设置的读写契约。 */
 interface WebDavSettingsReader {
     val webDavUrl: Preference<String>
     val webDavAccount: Preference<String>
@@ -129,7 +130,7 @@ interface WebDavSettingsReader {
     val webDavDir: Preference<String>
 }
 
-/** Read/write contract for feature store settings. */
+/** 功能存储（feature store）设置的读写契约。 */
 interface FeatureStoreReader {
     fun consumePostUpdateColdStartPending(): Boolean
     val exitUiWhenBackground: Preference<Boolean>
@@ -137,7 +138,7 @@ interface FeatureStoreReader {
     val isFirstOpen: Boolean
 }
 
-/** Write contract for access control management with side effects. */
+/** 带副作用的访问控制管理写入契约。 */
 interface AccessControlControllerContract {
     /** 访问控制更改应用失败时发出；此时现有会话保持不变。 */
     val applyErrors: SharedFlow<String>
@@ -145,13 +146,13 @@ interface AccessControlControllerContract {
     fun applyPackages(packages: Set<String>)
 }
 
-/** Write contract for app settings with side effects. */
+/** 带副作用的应用设置写入契约。 */
 interface AppSettingsControllerContract {
     fun applyAppLanguage(language: AppLanguage)
     fun applyCustomUserAgent(userAgent: String)
 }
 
-/** Write contract for network settings with restart orchestration. */
+/** 带重启编排的网络设置写入契约。 */
 interface NetworkSettingsControllerContract {
     fun setRunMode(mode: RunMode)
     fun <T> setAndRestartIfNeeded(preference: Preference<T>, value: T)
@@ -159,12 +160,12 @@ interface NetworkSettingsControllerContract {
     fun requestRestartIfRunning()
 }
 
-/** Contract for bulk MMKV store reset operations used during backup restore. */
+/** 备份还原期间使用的批量 KV 存储重置契约。 */
 interface BulkStoreReset {
     fun clearStore(id: String)
 }
 
-/** Contract for synchronizing all key-value store data to disk before process exit. */
+/** 进程退出前把所有键值存储数据同步到磁盘的契约。 */
 interface StoreSynchronizer {
     fun syncAll()
 }

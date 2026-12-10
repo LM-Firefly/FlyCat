@@ -74,7 +74,7 @@ FlyCat 目前仅支持 **Android 13（API 33）及以上系统**。
 
 FlyCat 不使用 Git submodule。从干净检出开始构建前，需要先准备 Mihomo 源码和生成资源。
 
-1. 安装 **OpenJDK 26**、**Android SDK 37**、**NDK 30.0.16248370**、**CMake 3.22.1**、**Kotlin CLI**、**Go 1.27**、**Rust nightly**、Git 和 `patch`。
+1. 安装 **OpenJDK 26**、**Android SDK 37**、**NDK 30.0.16248370**、**CMake 3.22.1**、**Kotlin CLI**、**Go 1.28**、**Rust nightly**、Git 和 `patch`。
 
    ```bash
    sdkmanager "platforms;android-37" "ndk;30.0.16248370" "cmake;3.22.1"
@@ -87,17 +87,17 @@ FlyCat 不使用 Git submodule。从干净检出开始构建前，需要先准�
    # ndk.dir=/path/to/android-sdk/ndk/30.0.16248370
    ```
 
-3. 拉取 Mihomo 源码，可选择 `alpha`、`meta` 或 `smart`。
+3. 拉取内核源码，可选择 `alpha`、`meta`、`smart`（mihomo），以及 `concord`、`clash-rs`、`meow-rs`（Rust 内核）。
 
    ```bash
    chmod +x scripts/sync-kernel.sh
    ./scripts/sync-kernel.sh alpha
    ```
 
-4. 准备 Rust：
+4. 准备 Rust（浮动 nightly）：
 
    ```bash
-   rustup toolchain install nightly --component rust-src
+   rustup toolchain install nightly --component clippy
    rustup target add --toolchain nightly \
      armv7-linux-androideabi \
      aarch64-linux-android \

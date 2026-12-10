@@ -25,8 +25,13 @@ object OverrideInternalConstants {
     const val CUSTOM_ROUTING_OVERRIDE_ID = "__custom_routing__"
     const val CUSTOM_ROUTING_FILE_NAME = "custom-routing.yaml"
 
-    /** Stable id prefix for APK-bundled built-in overrides (not user-owned, not reordered). */
+    /** APK 内置 override 的稳定 id 前缀（非用户所有，不参与重排）。 */
     const val BUILTIN_OVERRIDE_PREFIX = "builtin-"
 
+    /** 按配置文件的运行时内部 override 前缀，永远不对用户可见。 */
+    const val INTERNAL_RUNTIME_PREFIX = "__runtime__"
+
     fun isBuiltInOverrideId(id: String): Boolean = id.startsWith(BUILTIN_OVERRIDE_PREFIX)
+
+    fun isInternalRuntimeConfig(id: String): Boolean = id.startsWith(INTERNAL_RUNTIME_PREFIX)
 }

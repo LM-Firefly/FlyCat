@@ -22,6 +22,7 @@
 package com.github.lmfirefly.flycat.runtime.api.remote
 
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.Provider
 import com.github.lmfirefly.flycat.core.model.ProviderList
@@ -60,6 +61,8 @@ interface IClashManager {
     suspend fun closeConnection(id: String): Boolean
 
     suspend fun closeAllConnections()
+
+    suspend fun drainClosedConnections(): List<ConnectionInfo>
 
     suspend fun healthCheck(group: String)
 
