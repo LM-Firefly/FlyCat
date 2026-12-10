@@ -78,6 +78,14 @@ internal class TrafficStatsPoller(
     )
     val reliableConnectionJoinEvents: ReceiveChannel<ConnectionInfo> = _reliableConnectionJoinEvents
     private val liveConnections = ConcurrentHashMap<String, ConnectionInfo>()
+    /**
+     * 最近关闭的连接 id（有界 LRU）。
+     * native 侧 join/close 均为批推送，close 批可能先于仍滞留在合批窗口内的 join 到达（native 的 discard 只能撤销窗口内未冲刷的 join，冲刷与 close 并发时仍可能乱序）；
+     * join 处理时若命中即丢弃，避免陈旧 join 把已关闭连接重新加回 [liveConnections]。
+     */
+    private val recentlyClosedIds = object : LinkedHashMap<String, Boolean>(64, 0.75f, false) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > CLOSED_JOIN_GUARD_CAPACITY
+    }
     private val connectionsDirty = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastSnapshotEmitMs = 0L
     private val pollingMutex = Mutex()
@@ -88,66 +96,79 @@ internal class TrafficStatsPoller(
     private var suppressedReliableQueueWarnCount = 0
     private val connectionCloseCallback = object : ConnectionCloseInterface {
         override fun received(jsonPayload: String) {
-            runCatching {
-                val event = parseConnectionClose(jsonPayload)
-                val cached = liveConnections.remove(event.id)
-                // 加入时的元数据保留在缓存命中路径上；close 不再携带完整元数据（高频率路径）。规则/链来自 close，因为匹配可能延迟完成。
-                // close 自身的瘦身份（包名/进程/uid）合并回元数据：join 时身份可能尚未解析，缺哪项补哪项。
-                val merged = cached?.copy(
-                    upload = event.upload,
-                    download = event.download,
-                    uploadDelta = event.uploadDelta,
-                    downloadDelta = event.downloadDelta,
-                    rule = event.rule,
-                    rulePayload = event.rulePayload,
-                    chains = event.chains,
-                    providerChains = event.providerChains,
-                    metadata = mergeIdentity(cached.metadata, event),
-                ) ?: ConnectionInfo(
-                    id = event.id,
-                    upload = event.upload,
-                    download = event.download,
-                    uploadDelta = event.uploadDelta,
-                    downloadDelta = event.downloadDelta,
-                    metadata = slimIdentityMetadata(event),
-                    rule = event.rule,
-                    rulePayload = event.rulePayload,
-                    chains = event.chains,
-                    providerChains = event.providerChains,
-                )
-                if (_reliableConnectionCloseEvents.trySend(merged).isFailure) {
-                    logReliableQueueRejected("close", merged.id)
+            // native 侧批负载以 \u0003 分隔事件（旧原生库为单事件，无分隔符）；单个事件解析失败不影响同批其余事件。
+            for (part in jsonPayload.split('\u0003')) {
+                if (part.isEmpty()) continue
+                runCatching {
+                    handleConnectionClose(parseConnectionClose(part))
+                }.onFailure { e ->
+                    Timber.tag(TAG).w(e, "Failed to parse connection close event")
                 }
-                _connectionCloseEvents.tryEmit(merged)
-                emitConnectionSnapshotFromLive()
-            }.onFailure { e ->
-                Timber.tag(TAG).w(e, "Failed to parse connection close event")
             }
         }
+    }
+
+    private fun handleConnectionClose(event: ConnectionClosePayload) {
+        val cached = liveConnections.remove(event.id)
+        // 加入时的元数据保留在缓存命中路径上；close 不再携带完整元数据（高频率路径）。规则/链来自 close，因为匹配可能延迟完成。
+        // close 自身的瘦身份（包名/进程/uid）合并回元数据：join 时身份可能尚未解析，缺哪项补哪项。
+        val merged = cached?.copy(
+            upload = event.upload,
+            download = event.download,
+            uploadDelta = event.uploadDelta,
+            downloadDelta = event.downloadDelta,
+            rule = event.rule,
+            rulePayload = event.rulePayload,
+            chains = event.chains,
+            providerChains = event.providerChains,
+            metadata = mergeIdentity(cached.metadata, event),
+        ) ?: ConnectionInfo(
+            id = event.id,
+            upload = event.upload,
+            download = event.download,
+            uploadDelta = event.uploadDelta,
+            downloadDelta = event.downloadDelta,
+            metadata = slimIdentityMetadata(event),
+            rule = event.rule,
+            rulePayload = event.rulePayload,
+            chains = event.chains,
+            providerChains = event.providerChains,
+        )
+        rememberRecentlyClosed(event.id)
+        if (_reliableConnectionCloseEvents.trySend(merged).isFailure) {
+            logReliableQueueRejected("close", merged.id)
+        }
+        _connectionCloseEvents.tryEmit(merged)
+        emitConnectionSnapshotFromLive()
     }
     private val connectionJoinCallback = object : ConnectionJoinInterface {
         override fun received(jsonPayload: String) {
             runCatching {
-                val event = eventJson.decodeFromString<ConnectionJoinPayload>(jsonPayload)
-                val connection = ConnectionInfo(
-                    id = event.id,
-                    metadata = event.metadata,
-                    start = event.start,
-                    chains = event.chains,
-                    providerChains = event.providerChains,
-                    rule = event.rule,
-                    rulePayload = event.rulePayload,
-                )
-                liveConnections[event.id] = connection
-                if (_reliableConnectionJoinEvents.trySend(connection).isFailure) {
-                    logReliableQueueRejected("join", connection.id)
-                }
-                _connectionJoinEvents.tryEmit(connection)
-                emitConnectionSnapshotFromLive()
+                parseConnectionJoins(jsonPayload).forEach(::handleConnectionJoin)
             }.onFailure { e ->
                 Timber.tag(TAG).w(e, "Failed to parse connection join event")
             }
         }
+    }
+
+    private fun handleConnectionJoin(event: ConnectionJoinPayload) {
+        // join/close 都改为批推送后，两个批的到达顺序不保证：已关闭连接的迟到 join 直接丢弃。
+        if (consumeRecentlyClosed(event.id)) return
+        val connection = ConnectionInfo(
+            id = event.id,
+            metadata = event.metadata,
+            start = event.start,
+            chains = event.chains,
+            providerChains = event.providerChains,
+            rule = event.rule,
+            rulePayload = event.rulePayload,
+        )
+        liveConnections[event.id] = connection
+        if (_reliableConnectionJoinEvents.trySend(connection).isFailure) {
+            logReliableQueueRejected("join", connection.id)
+        }
+        _connectionJoinEvents.tryEmit(connection)
+        emitConnectionSnapshotFromLive()
     }
     private val trafficUpdatePackedCallback = object : TrafficUpdatePackedInterface {
         override fun received(uploadTotal: Long, downloadTotal: Long, uploadSpeed: Long, downloadSpeed: Long) {
@@ -412,6 +433,27 @@ internal class TrafficStatsPoller(
         while (_reliableConnectionJoinEvents.tryReceive().isSuccess) {
             // drain stale reliable events when runtime state is reset
         }
+        synchronized(recentlyClosedIds) { recentlyClosedIds.clear() }
+    }
+
+    /** Native 侧在 100ms 窗口内合批 join（JSON 数组）；保留单对象解析以兼容旧原生库。 */
+    private fun parseConnectionJoins(payload: String): List<ConnectionJoinPayload> {
+        val trimmed = payload.trimStart()
+        return if (trimmed.startsWith('[')) {
+            eventJson.decodeFromString<List<ConnectionJoinPayload>>(payload)
+        } else {
+            listOf(eventJson.decodeFromString<ConnectionJoinPayload>(payload))
+        }
+    }
+
+    private fun rememberRecentlyClosed(id: String) {
+        if (id.isEmpty()) return
+        synchronized(recentlyClosedIds) { recentlyClosedIds[id] = true }
+    }
+
+    private fun consumeRecentlyClosed(id: String): Boolean {
+        if (id.isEmpty()) return false
+        return synchronized(recentlyClosedIds) { recentlyClosedIds.remove(id) != null }
     }
     private fun subscribeConnectionClose() {
         Bridge.nativeSubscribeConnectionClose(connectionCloseCallback)
@@ -451,7 +493,8 @@ internal class TrafficStatsPoller(
     )
 
     /**
-     * 解析连接关闭的负载数据。原生端会发出一种快速的分隔符格式（12 个字段用 \u0001 分隔，链/提供商链用 \u0002 连接），
+     * 解析连接关闭的负载数据。原生端会发出一种快速的分隔符格式（12 个字段用 \u0001 分隔，链/提供商链用 \u0002 连接，
+     * 批负载中的多个事件用 \u0003 分隔——拆分在 [connectionCloseCallback] 中完成），
      * 以避免在此高频路径上对每个事件进行 JSON 解码；对于较旧的原生构建，仍保留 JSON 作为回退方案。
      */
     private fun parseConnectionClose(payload: String): ConnectionClosePayload {
@@ -481,6 +524,7 @@ internal class TrafficStatsPoller(
         private const val TAG = "TrafficStatsPoller"
         private val eventJson = Json { ignoreUnknownKeys = true }
         private const val RELIABLE_EVENT_BUFFER_CAPACITY = 4_096
+        private const val CLOSED_JOIN_GUARD_CAPACITY = 4_096
         private const val RELIABLE_QUEUE_WARN_INTERVAL_MS = 15_000L
         private const val SNAPSHOT_EMIT_MIN_INTERVAL_MS = 500L
         /** If a push event was received within this window, skip redundant polling (LOCAL_TUN mode). */

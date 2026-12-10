@@ -63,15 +63,6 @@ object TrafficStatisticsBuckets {
     val UNATTRIBUTED_APP_NAME get() = FlyTxt.TrafficStatistics.Buckets.UnattributedTrafficName
     const val UNATTRIBUTED_ROUTE_KEY = "route:unattributed"
     val UNATTRIBUTED_ROUTE_NAME get() = FlyTxt.TrafficStatistics.Buckets.UnattributedRouteName
-    fun buildUnattributedRecord(uploadDelta: Long, downloadDelta: Long) = AppTrafficDeltaRecord(
-        appKey = UNATTRIBUTED_APP_KEY,
-        packageName = null,
-        appName = UNATTRIBUTED_APP_NAME,
-        uploadDelta = uploadDelta,
-        downloadDelta = downloadDelta,
-        routeKey = UNATTRIBUTED_ROUTE_KEY,
-        routeLabel = UNATTRIBUTED_ROUTE_NAME,
-    )
 }
 
 @Serializable

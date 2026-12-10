@@ -172,19 +172,21 @@ func fillCloseIdentity(event *ConnectionCloseEvent, meta any) {
 }
 
 // closeEventThrottler 在快速连接关闭事件跨越 JNI 之前将其合并。
-// 大规模关闭（选择器切换、配置重载）加上高变动流量可能连续触发数百个 OnLeave 回调。每一个都会成为一次 JNI 回调；Rust 端的队列是有界的（1024），会被填满，此后 join/close 回退到在 Go goroutine 上进行同步 JNI 调用。
-// 加上在 patchSelector 线程上同步执行 closeConnByGroup（现已移至后台 goroutine），这使得节点选择看起来像是挂死了。
+// 历史背景（合批前）：大规模关闭（选择器切换、配置重载）叠加高变动流量可连续触发数百个 OnLeave 回调，
+// 每一个都是一次 JNI 回调；Rust 端队列有界（1024），被填满后 join/close 回退为在 Go goroutine 上的同步 JNI 调用。
+// 这叠加当时在 patchSelector 线程上同步执行的 closeConnByGroup（现已移至后台 goroutine），使节点选择看起来像是挂死了。
+// 现在与 joinEventThrottler 对称：一批事件在 flush 时只触发一次回调、一次 JNI 推送 （tunnel.go 把整批打包为一个负载）。
 type closeEventThrottler struct {
 	mu       sync.Mutex
 	pending  map[string]*ConnectionCloseEvent
 	order    []string
 	timer    *time.Timer
-	listener func(*ConnectionCloseEvent)
+	listener func([]*ConnectionCloseEvent)
 }
 
 const (
 	closeEventFlushInterval = 100 * time.Millisecond
-	// 当合并批次足够大时，及早刷新，因为继续等待已无意义。
+	// 当合并批次足够大时，及早冲刷，因为继续等待已无意义。
 	closeEventFlushBatch = 128
 )
 
@@ -223,17 +225,21 @@ func (t *closeEventThrottler) flush() {
 	t.pending = nil
 	t.order = nil
 	t.mu.Unlock()
-	if listener == nil {
+	if listener == nil || len(order) == 0 {
 		return
 	}
+	events := make([]*ConnectionCloseEvent, 0, len(order))
 	for _, id := range order {
 		if event, ok := pending[id]; ok {
-			listener(event)
+			events = append(events, event)
 		}
+	}
+	if len(events) != 0 {
+		listener(events)
 	}
 }
 
-func (t *closeEventThrottler) setListener(listener func(*ConnectionCloseEvent)) {
+func (t *closeEventThrottler) setListener(listener func([]*ConnectionCloseEvent)) {
 	t.mu.Lock()
 	t.listener = listener
 	t.mu.Unlock()
@@ -250,9 +256,103 @@ func (t *closeEventThrottler) drain() {
 	t.flush()
 }
 
+// joinEventThrottler 在连接建立事件跨越 JNI 之前将其合批，与 closeEventThrottler 对称。
+// OnJoin 曾在 mihomo 的连接建立 goroutine 上逐事件执行 JSON 序列化并推送一次 JNI；
+// UDP/DNS/QUIC 高周转场景的 join 洪峰同样能填满 Rust 端有界队列（1024），此后每个事件回退为同步 JNI 调用，直接拖慢连接建立路径。
+// 合并为 100ms 窗口 / 128 条一批后，每批只做一次序列化和一次 JNI 推送。
+type joinEventThrottler struct {
+	mu       sync.Mutex
+	pending  map[string]*ConnectionJoinEvent
+	order    []string
+	timer    *time.Timer
+	listener func([]*ConnectionJoinEvent)
+}
+
+const (
+	joinEventFlushInterval = 100 * time.Millisecond
+	// 当合并批次足够大时，及早冲刷，因为继续等待已无意义。
+	joinEventFlushBatch = 128
+)
+
+var joinThrottler joinEventThrottler
+
+func (t *joinEventThrottler) offer(event *ConnectionJoinEvent) {
+	t.mu.Lock()
+	if t.pending == nil {
+		t.pending = make(map[string]*ConnectionJoinEvent, joinEventFlushBatch)
+	}
+	if _, exists := t.pending[event.ID]; !exists {
+		t.order = append(t.order, event.ID)
+	}
+	t.pending[event.ID] = event
+	shouldFlushNow := len(t.order) >= joinEventFlushBatch
+	if shouldFlushNow {
+		if t.timer != nil {
+			t.timer.Stop()
+			t.timer = nil
+		}
+	} else if t.timer == nil {
+		t.timer = time.AfterFunc(joinEventFlushInterval, t.flush)
+	}
+	t.mu.Unlock()
+	if shouldFlushNow {
+		t.flush()
+	}
+}
+
+func (t *joinEventThrottler) flush() {
+	t.mu.Lock()
+	t.timer = nil
+	pending := t.pending
+	order := t.order
+	listener := t.listener
+	t.pending = nil
+	t.order = nil
+	t.mu.Unlock()
+	if listener == nil || len(order) == 0 {
+		return
+	}
+	events := make([]*ConnectionJoinEvent, 0, len(order))
+	for _, id := range order {
+		if event, ok := pending[id]; ok {
+			events = append(events, event)
+		}
+	}
+	if len(events) != 0 {
+		listener(events)
+	}
+}
+
+func (t *joinEventThrottler) setListener(listener func([]*ConnectionJoinEvent)) {
+	t.mu.Lock()
+	t.listener = listener
+	t.mu.Unlock()
+}
+
+// discard 撤销仍在窗口内、尚未推送的 join（连接在窗口内就被关闭）。
+// 若冲刷与关闭并发、close 先于 join 到达 App，由 App 侧 recently-closed 守卫兜底，保证乱序时不出现"幽灵连接"。
+func (t *joinEventThrottler) discard(id string) {
+	t.mu.Lock()
+	if t.pending != nil {
+		delete(t.pending, id)
+	}
+	t.mu.Unlock()
+}
+
+// drain 立即冲刷任何缓冲事件（监听器拆卸/取消订阅）。
+func (t *joinEventThrottler) drain() {
+	t.mu.Lock()
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
+	t.mu.Unlock()
+	t.flush()
+}
+
 // SetConnectionLeaveListener 注册一个在连接关闭时被调用的回调。
-// 事件在跨越 JNI 边界之前会被合并（参见 closeEventThrottler）。
-func SetConnectionLeaveListener(listener func(*ConnectionCloseEvent)) {
+// 事件在跨越 JNI 边界之前会被合并（参见 closeEventThrottler），回调收到的是同一窗口内的事件切片。
+func SetConnectionLeaveListener(listener func([]*ConnectionCloseEvent)) {
 	if listener == nil {
 		leaveThrottler.drain()
 		leaveThrottler.setListener(nil)
@@ -273,6 +373,8 @@ func SetConnectionLeaveListener(listener func(*ConnectionCloseEvent)) {
 			ProviderChains: info.ProviderChain,
 		}
 		fillCloseIdentity(event, info.Metadata)
+		// 若该连接的 join 仍滞留在合批窗口内（连接生命周期短于窗口），先撤销它，避免 close 先于 join 到达 App 造成幽灵连接。
+		joinThrottler.discard(event.ID)
 		leaveThrottler.offer(event)
 	}
 }
@@ -284,12 +386,16 @@ func ClearConnectionLeaveListener() {
 	statistic.DefaultManager.OnLeave = nil
 }
 
-// SetConnectionJoinListener registers a callback invoked when a new connection is established.
-func SetConnectionJoinListener(listener func(*ConnectionJoinEvent)) {
+// SetConnectionJoinListener 注册一个在连接建立时被调用的回调。
+// 事件在跨越 JNI 边界之前会被合批（参见 joinEventThrottler），回调收到的是同一窗口内的事件切片。
+func SetConnectionJoinListener(listener func([]*ConnectionJoinEvent)) {
 	if listener == nil {
+		joinThrottler.drain()
+		joinThrottler.setListener(nil)
 		statistic.DefaultManager.OnJoin = nil
 		return
 	}
+	joinThrottler.setListener(listener)
 
 	statistic.DefaultManager.OnJoin = func(info *statistic.TrackerInfo) {
 		event := &ConnectionJoinEvent{
@@ -301,12 +407,14 @@ func SetConnectionJoinListener(listener func(*ConnectionJoinEvent)) {
 			Chains:         info.Chain,
 			ProviderChains: info.ProviderChain,
 		}
-		listener(event)
+		joinThrottler.offer(event)
 	}
 }
 
 // ClearConnectionJoinListener unregisters the connection-join callback.
 func ClearConnectionJoinListener() {
+	joinThrottler.drain()
+	joinThrottler.setListener(nil)
 	statistic.DefaultManager.OnJoin = nil
 }
 
