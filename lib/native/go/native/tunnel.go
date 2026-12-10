@@ -247,27 +247,18 @@ func subscribeConnectionClose(remote unsafe.Pointer) {
 		C.release_object(previous)
 	}
 
-	tunnel.SetConnectionLeaveListener(func(event *tunnel.ConnectionCloseEvent) {
-		tunnel.IncrConnectionGeneration()
-		// 快速分隔符负载（12个以\x01分隔的字段；chains/providerChains之间以\x02连接）避免了在该高频路径上每个事件都进行json.Marshal的反射/转义开销。
-		uidStr := ""
-		if event.UID != 0 {
-			uidStr = strconv.FormatInt(event.UID, 10)
+	tunnel.SetConnectionLeaveListener(func(events []*tunnel.ConnectionCloseEvent) {
+		if len(events) == 0 {
+			return
 		}
-		payload := strings.Join([]string{
-			event.ID,
-			strconv.FormatInt(event.Upload, 10),
-			strconv.FormatInt(event.Download, 10),
-			strconv.FormatInt(event.UploadDelta, 10),
-			strconv.FormatInt(event.DownloadDelta, 10),
-			event.Rule,
-			event.RulePayload,
-			strings.Join(event.Chains, "\x02"),
-			strings.Join(event.ProviderChains, "\x02"),
-			event.PackageName,
-			event.ProcessName,
-			uidStr,
-		}, "\x01")
+		packets := make([]string, 0, len(events))
+		for _, event := range events {
+			tunnel.IncrConnectionGeneration()
+			packets = append(packets, packCloseEventPacket(event))
+		}
+		// 与 join 对称：整批事件合并为单个 JNI 负载。事件之间以 \x03 分隔（字段 \x01、列表项 \x02 不变），每批一次拼接、一次 JNI 推送。
+		// 批格式需要同版本的 Kotlin 解析：旧 App 的解析器会把整批当作单事件（字段数超限后截断），内核需与 APK 配套发布。
+		payload := strings.Join(packets, "\x03")
 		if C.connection_close_received(remote, cStringFromBytes([]byte(payload))) != 0 {
 			released, matched := clearSubscriberIfCurrent(&connectionCloseSubscriber, remote)
 			if matched {
@@ -278,6 +269,28 @@ func subscribeConnectionClose(remote unsafe.Pointer) {
 			}
 		}
 	})
+}
+
+// packCloseEventPacket 把一个关闭事件打包成 \x01 分隔的 12 字段串（chains/providerChains 内部以 \x02 连接），避免在高频路径上对每个事件做 json.Marshal。
+func packCloseEventPacket(event *tunnel.ConnectionCloseEvent) string {
+	uidStr := ""
+	if event.UID != 0 {
+		uidStr = strconv.FormatInt(event.UID, 10)
+	}
+	return strings.Join([]string{
+		event.ID,
+		strconv.FormatInt(event.Upload, 10),
+		strconv.FormatInt(event.Download, 10),
+		strconv.FormatInt(event.UploadDelta, 10),
+		strconv.FormatInt(event.DownloadDelta, 10),
+		event.Rule,
+		event.RulePayload,
+		strings.Join(event.Chains, "\x02"),
+		strings.Join(event.ProviderChains, "\x02"),
+		event.PackageName,
+		event.ProcessName,
+		uidStr,
+	}, "\x01")
 }
 
 //export unsubscribeConnectionClose
@@ -296,9 +309,12 @@ func subscribeConnectionJoin(remote unsafe.Pointer) {
 		C.release_object(previous)
 	}
 
-	tunnel.SetConnectionJoinListener(func(event *tunnel.ConnectionJoinEvent) {
-		tunnel.IncrConnectionGeneration()
-		if C.connection_join_received(remote, marshalJSON(event)) != 0 {
+	tunnel.SetConnectionJoinListener(func(events []*tunnel.ConnectionJoinEvent) {
+		for range events {
+			tunnel.IncrConnectionGeneration()
+		}
+		// 合批后一次 JNI 推送整批事件（JSON 数组）；Kotlin 侧兼容旧原生库的单对象负载，但反向（旧 App + 新原生库）不成立：旧解析器解不了数组，内核需与 APK 配套发布。
+		if C.connection_join_received(remote, marshalJSON(events)) != 0 {
 			released, matched := clearSubscriberIfCurrent(&connectionJoinSubscriber, remote)
 			if matched {
 				tunnel.ClearConnectionJoinListener()
