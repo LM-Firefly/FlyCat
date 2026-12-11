@@ -83,7 +83,7 @@ class ProxySheetActivity : ComponentActivity() {
                     // 壁纸录制层与主应用同构：面板玻璃与节点卡片 glassCardSurface 采样之（背景关闭时回退实色）。
                     val appBackground = rememberAppBackgroundSpec(backgroundStyle, wallpaperUri, wallpaperBiasX, wallpaperBiasY)
                     val shaderSupported = isRuntimeShaderSupported()
-                    val wallpaperBackdrop = rememberLayerBackdrop { drawContent() }
+                    val wallpaperBackdrop = rememberLayerBackdrop()
                     var sheetTopPx by remember { mutableStateOf<Float?>(null) }
                     var rootHeightPx by remember { mutableStateOf(0) }
                     val glassBackdrop = if (appBackground.enabled && shaderSupported) wallpaperBackdrop else null

@@ -39,6 +39,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -138,6 +139,7 @@ fun AppActionBottomSheet(
     modifier: Modifier = Modifier,
     startAction: (@Composable (() -> Unit))? = null,
     endAction: (@Composable (() -> Unit))? = null,
+    headerBottomContent: (@Composable (() -> Unit))? = null,
     backgroundColor: Color = Color.Unspecified,
     enableWindowDim: Boolean = true,
     cornerRadius: Dp = themeCardCornerRadius(),
@@ -161,6 +163,17 @@ fun AppActionBottomSheet(
     val blurBackdrop = pageWallpaperBackdrop?.takeIf { isRuntimeShaderSupported() }
     val wrappedStartAction: (@Composable () -> Unit)? = if (startAction == null) { null } else { { CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) { startAction() } } }
     val wrappedEndAction: (@Composable () -> Unit)? = if (endAction == null) { null } else { { CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) { endAction() } } }
+    // 标题带内嵌行（如代理弹层的组名标签栏与链路条）：绘制在渐进模糊带之上，不参与正文滚动。
+    // 槽内容必须始终非空且实例稳定：miuix 0.9.5-rc06 的 header 子组合槽只在首次组合时取内容，参数由空变为非空不会重建（发布的 aar 里 remember 键实际未包含该 lambda），因此把 null→非空的切换放进槽内部，由快照状态失效驱动槽内重组。
+    val currentHeaderBottomContent = rememberUpdatedState(headerBottomContent)
+    val currentSheetBackdrop = rememberUpdatedState(pageWallpaperBackdrop)
+    val wrappedHeaderBottomContent: @Composable () -> Unit = remember {
+        {
+            CompositionLocalProvider(LocalGlassBackdrop provides currentSheetBackdrop.value) {
+                currentHeaderBottomContent.value?.invoke()
+            }
+        }
+    }
     val sheetContent: @Composable (PaddingValues) -> Unit = { headerPadding ->
         val view = LocalView.current
         Box(modifier = Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
@@ -184,6 +197,7 @@ fun AppActionBottomSheet(
             title = title,
             startAction = wrappedStartAction,
             endAction = wrappedEndAction,
+            headerBottomContent = wrappedHeaderBottomContent,
             cornerRadius = cornerRadius,
             sheetMaxWidth = sheetMaxWidth,
             outsideMargin = outsideMargin,
@@ -210,6 +224,7 @@ fun AppActionBottomSheet(
             title = title,
             startAction = wrappedStartAction,
             endAction = wrappedEndAction,
+            headerBottomContent = wrappedHeaderBottomContent,
             cornerRadius = cornerRadius,
             sheetMaxWidth = sheetMaxWidth,
             outsideMargin = outsideMargin,
@@ -243,6 +258,7 @@ private fun PureBlurGlassBottomSheet(
     title: String,
     startAction: (@Composable (() -> Unit))? = null,
     endAction: (@Composable (() -> Unit))? = null,
+    headerBottomContent: @Composable () -> Unit,
     cornerRadius: Dp,
     sheetMaxWidth: Dp,
     outsideMargin: DpSize,
@@ -299,6 +315,7 @@ private fun PureBlurGlassBottomSheet(
         title = title,
         startAction = startAction,
         endAction = endAction,
+        headerBottomContent = headerBottomContent,
         backgroundColor = backgroundColor,
         enableWindowDim = enableWindowDim,
         cornerRadius = cornerRadius,
