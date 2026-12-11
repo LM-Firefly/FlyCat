@@ -24,6 +24,7 @@ package com.github.lmfirefly.flycat.feature.settings.presentation.screen
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,6 +159,17 @@ fun AccessControlScreen(navigator: Navigator) {
     // 每当排序变化（排序模式或选中项优先）时，将主列表跳转回顶部；否则，保持之前的滚动偏移量，即使列表已重新排序。
     LaunchedEffect(uiState.sortMode, uiState.selectedFirst) { mainListState.scrollToItem(0) }
 
+    val context = LocalContext.current
+    LaunchedEffect(viewModel) {
+        viewModel.effect.collect { effect ->
+            val message = when (effect) {
+                is AccessControlViewModel.AccessControlUiEffect.ShowError -> effect.message
+                is AccessControlViewModel.AccessControlUiEffect.ShowMessage -> effect.message
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         GlassScaffold(
             topBar = {
@@ -258,19 +271,12 @@ fun AccessControlScreen(navigator: Navigator) {
                             end = listEndPadding,
                         ),
                     ) {
-                        items(items = filteredApps, key = { it.packageName }) { app ->
+                        items(items = filteredApps, key = { it.key }) { app ->
                             AppCard(
                                 app = app,
-                                selected = app.packageName in uiState.selectedPackages,
-                                onSelectionChange = { checked ->
-                                    viewModel.onAppSelectionChange(app.packageName, checked)
-                                },
-                                onClick = {
-                                    viewModel.onAppSelectionChange(
-                                        app.packageName,
-                                        app.packageName !in uiState.selectedPackages,
-                                    )
-                                },
+                                selected = app.key in uiState.selectedPackages,
+                                onSelectionChange = { checked -> viewModel.onAppSelectionChange(app.key, checked) },
+                                onClick = { viewModel.onAppSelectionChange(app.key, app.key !in uiState.selectedPackages) },
                             )
                         }
                     }
@@ -472,6 +478,7 @@ private fun AppCard(
 ) {
     val spacing = spacing
     val componentSizes = AppTheme.sizes
+    val iconPx = with(LocalDensity.current) { componentSizes.iconBadgeMedium.roundToPx().coerceAtLeast(80) }
 
     Card(modifier = Modifier.padding(vertical = spacing.space4), applyHorizontalPadding = false) {
         BasicComponent(
@@ -479,10 +486,10 @@ private fun AppCard(
             insideMargin = PaddingValues(horizontal = spacing.space16, vertical = spacing.space12),
             startAction = {
                 AppIcon(
-                    packageName = app.packageName,
+                    packageName = app.key,
                     contentDescription = app.label,
                     imageSize = componentSizes.iconBadgeMedium,
-                    bitmapSize = 80,
+                    bitmapSize = iconPx,
                     modifier = Modifier.padding(end = spacing.space12),
                 )
             },
@@ -503,7 +510,7 @@ private fun AppCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = app.packageName,
+                text = app.key,
                 fontSize = MiuixTheme.textStyles.body2.fontSize,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,

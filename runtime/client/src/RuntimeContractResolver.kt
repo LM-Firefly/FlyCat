@@ -119,7 +119,7 @@ internal object RuntimeContractResolver {
 
     private object NoOpRootPackageQuery : RootPackageQueryContract {
         override fun hasRootAccess(): Boolean = false
-        override fun queryInstalledPackageNames(): Set<String>? = null
+        override fun queryInstalledPackageKeys(): Set<String>? = null
     }
 
     fun warmUp(context: Context) {

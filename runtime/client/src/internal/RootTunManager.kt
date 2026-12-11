@@ -45,8 +45,8 @@ class RootTunManager(private val context: Context) {
     fun hasRootPackageAccess(): Boolean {
         return RuntimeContractResolver.rootPackageQuery.hasRootAccess()
     }
-    fun queryInstalledRootPackageNames(): Set<String>? {
-        return RuntimeContractResolver.rootPackageQuery.queryInstalledPackageNames()
+    fun queryInstalledRootPackageKeys(): Set<String>? {
+        return RuntimeContractResolver.rootPackageQuery.queryInstalledPackageKeys()
     }
     fun resolveObservedRootTunStatus(): RootTunStatus {
         return rootTunStateStore.snapshot()
