@@ -22,12 +22,18 @@
 package com.github.lmfirefly.flycat.runtime.service.session.spec
 
 import android.content.Context
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.importedDir
 import com.github.lmfirefly.flycat.core.model.OverrideSpec
 import com.github.lmfirefly.flycat.core.model.profile.Imported
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunConfig
+import com.github.lmfirefly.flycat.core.util.ANDROID_PER_USER_UID_RANGE
+import com.github.lmfirefly.flycat.core.util.currentAndroidUserId
+import com.github.lmfirefly.flycat.core.util.parseUserPackageSpec
+import com.github.lmfirefly.flycat.core.util.userHandleForUserId
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimeOwner
 import com.github.lmfirefly.flycat.runtime.api.session.RuntimeSpec
 import com.github.lmfirefly.flycat.runtime.service.config.AccessControlMode
@@ -35,6 +41,7 @@ import com.github.lmfirefly.flycat.runtime.service.config.LEGACY_INCLUDE_ANDROID
 import com.github.lmfirefly.flycat.runtime.service.config.ServiceStore
 import com.github.lmfirefly.flycat.runtime.service.records.ImportedDao
 import com.github.lmfirefly.flycat.runtime.service.root.EbpfOverride
+import com.github.lmfirefly.flycat.runtime.service.root.RootPackageShell
 import com.github.lmfirefly.flycat.runtime.service.root.RootTunConfigFactory
 import com.github.lmfirefly.flycat.runtime.service.session.GlobalUaOverride
 import com.github.lmfirefly.flycat.runtime.service.session.transport.TunOverride
@@ -206,16 +213,37 @@ class SessionRuntimeSpecFactory(
 
     private fun resolveTunAccessControl(): TunAccessControl {
         val self = context.applicationInfo.uid
-        val selectedPackages = store.accessControlPackages.map(String::trim).filter(String::isNotEmpty).toSet()
-        val selectedUid = selectedPackages.mapNotNull { pkg -> resolvePackageUid(pkg) }.filter { it != self }.distinct().sorted()
         val allUsers = resolveIncludeAndroidUsers()
         return when (store.accessControlMode) {
             AccessControlMode.AcceptAll -> TunAccessControl(includeAndroidUser = allUsers)
-            AccessControlMode.AcceptSelected -> TunAccessControl(includeUid = selectedUid)
-            AccessControlMode.RejectSelected -> TunAccessControl(excludeUid = selectedUid, includeAndroidUser = allUsers)
-            // Whitelist only ourselves ⇒ no other app is ever routed into the tun.
+            AccessControlMode.AcceptSelected -> TunAccessControl(includeUid = resolveSelectedUids(excludeUid = self))
+            AccessControlMode.RejectSelected ->
+                TunAccessControl(excludeUid = resolveSelectedUids(excludeUid = self), includeAndroidUser = allUsers)
+            // 只将我们自己列入白名单 ⇒ 没有其他应用会被路由到 TUN 中。
             AccessControlMode.RejectAll -> TunAccessControl(includeUid = listOf(self))
         }
+    }
+
+    private fun resolveSelectedUids(excludeUid: Int): List<Int> {
+        val selectedPackages = store.accessControlPackages.mapNotNull { parseUserPackageSpec(it, currentAndroidUserId())?.key }.toSet()
+        if (selectedPackages.isEmpty()) return emptyList()
+        val rootUidMap = RootPackageShell.queryPackageUidMap(selectedPackages)
+        val resolvedUids = ArrayList<Int>(selectedPackages.size)
+        val unresolvedPackages = ArrayList<String>()
+        for (pkgKey in selectedPackages) {
+            val uid = rootUidMap?.get(pkgKey) ?: resolvePackageUid(pkgKey)
+            if (uid == null) {
+                unresolvedPackages += pkgKey
+            } else if (uid != excludeUid) {
+                resolvedUids += uid
+            }
+        }
+        // 与 Root Tun 一致：选中项解析失败时直接拒绝生成配置，而不是静默丢弃 UID。
+        check(unresolvedPackages.isEmpty()) {
+            "Unable to resolve access-control UID(s) for ${unresolvedPackages.sorted().joinToString()}; " +
+                "grant root access or remove stale selections."
+        }
+        return resolvedUids.distinct().sorted()
     }
 
     /**
@@ -231,9 +259,27 @@ class SessionRuntimeSpecFactory(
         return users
     }
 
-    private fun resolvePackageUid(pkg: String): Int? = runCatching {
-        context.packageManager.getPackageInfo(pkg, 0).applicationInfo?.uid
-    }.getOrNull()
+    private fun resolvePackageUid(pkgKey: String): Int? {
+        val currentUserId = currentAndroidUserId()
+        val spec = parseUserPackageSpec(pkgKey, currentUserId) ?: return null
+        if (spec.userId == currentUserId) {
+            return runCatching { context.packageManager.getPackageInfo(spec.packageName, 0).applicationInfo?.uid }.getOrNull()
+        }
+        val userHandle = userHandleForUserId(spec.userId)
+        val profileUid = runCatching {
+            context.getSystemService(LauncherApps::class.java) ?.getApplicationInfo(spec.packageName, 0, userHandle) ?.uid
+        }.getOrNull()
+        if (profileUid != null) return profileUid
+        val baseUid = runCatching {
+            context.packageManager
+                .getApplicationInfo(
+                    spec.packageName,
+                    PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()),
+                )
+                .uid
+        }.getOrNull() ?: return null
+        return spec.userId * ANDROID_PER_USER_UID_RANGE + (baseUid % ANDROID_PER_USER_UID_RANGE)
+    }
 
     private data class TunAccessControl(
         val includeUid: List<Int> = emptyList(),

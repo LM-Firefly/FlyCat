@@ -33,6 +33,7 @@ import com.github.lmfirefly.flycat.core.model.WifiAutomationRule
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunStack
+import kotlinx.coroutines.flow.SharedFlow
 
 /** Contract for network settings consumed by runtime and feature modules. */
 interface NetworkSettingsReader {
@@ -138,6 +139,8 @@ interface FeatureStoreReader {
 
 /** Write contract for access control management with side effects. */
 interface AccessControlControllerContract {
+    /** 访问控制更改应用失败时发出；此时现有会话保持不变。 */
+    val applyErrors: SharedFlow<String>
     fun setAccessControlMode(mode: AccessControlMode)
     fun applyPackages(packages: Set<String>)
 }

@@ -22,10 +22,16 @@
 package com.github.lmfirefly.flycat.runtime.service.root
 
 import android.content.Context
+import android.content.pm.LauncherApps
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.github.lmfirefly.flycat.core.util.ANDROID_PER_USER_UID_RANGE
+import com.github.lmfirefly.flycat.core.util.currentAndroidUserId
+import com.github.lmfirefly.flycat.core.util.formatUserPackageKey
+import com.github.lmfirefly.flycat.core.util.parseUserPackageSpec
+import com.github.lmfirefly.flycat.core.util.userHandleForUserId
 import com.github.lmfirefly.flycat.runtime.service.config.AccessControlMode
 import com.github.lmfirefly.flycat.runtime.service.config.ServiceStore
 
@@ -46,6 +52,8 @@ internal class RootTunPackageResolver(
 
     fun resolve(): Result {
         val selectedPackages = store.accessControlPackages
+            .mapNotNull { parseUserPackageSpec(it, currentAndroidUserId())?.key }
+            .toSet()
         val packageUidLookup = resolvePackageUidLookup(selectedPackages)
         val packageUidMap = packageUidLookup.packageUidMap
         val allAppUid = packageUidMap.values
@@ -62,6 +70,13 @@ internal class RootTunPackageResolver(
             .toSortedSet()
 
         val missingPackages = selectedPackages.filterNot(packageUidMap::containsKey).toSortedSet()
+
+        // 只有真正消费选中 UID 的模式才要求全部解析成功；AcceptAll/RejectAll 不依赖选中列表。
+        if (store.accessControlMode == AccessControlMode.AcceptSelected || store.accessControlMode == AccessControlMode.RejectSelected) {
+            check(missingPackages.isEmpty()) {
+                "Unable to resolve access-control UID(s) for ${missingPackages.joinToString()}; " + "grant root access or remove stale selections."
+            }
+        }
 
         val includeUid = when (store.accessControlMode) {
             AccessControlMode.AcceptAll -> allAppUid
@@ -140,23 +155,37 @@ internal class RootTunPackageResolver(
         if (packages.isEmpty()) return emptyMap()
 
         val resolved = linkedMapOf<String, Int>()
-        packages.forEach { packageName ->
-            resolvePackageUid(packageName)?.let { uid -> resolved[packageName] = uid }
-        }
+        packages.forEach { packageKey -> resolvePackageUid(packageKey)?.let { uid -> resolved[packageKey] = uid } }
 
         val unresolved = packages - resolved.keys
         if (unresolved.isNotEmpty()) {
-            RootPackageShell.queryPackageUidMap(unresolved)?.forEach { (packageName, uid) ->
-                resolved[packageName] = uid
-            }
+            RootPackageShell.queryPackageUidMap(unresolved)?.forEach { (packageKey, uid) -> resolved[packageKey] = uid }
         }
 
         return resolved
     }
 
-    private fun resolvePackageUid(packageName: String): Int? {
-        val packageInfo = runCatching { queryPackageInfo(packageName) }.getOrNull() ?: return null
-        return packageInfo.applicationInfo?.uid
+    private fun resolvePackageUid(packageKey: String): Int? {
+        val currentUserId = currentAndroidUserId()
+        val spec = parseUserPackageSpec(packageKey, currentUserId) ?: return null
+        if (spec.userId == currentUserId) {
+            val packageInfo = runCatching { queryPackageInfo(spec.packageName) }.getOrNull() ?: return null
+            return packageInfo.applicationInfo?.uid
+        }
+        val userHandle = userHandleForUserId(spec.userId)
+        val profileUid = runCatching {
+            context.getSystemService(LauncherApps::class.java) ?.getApplicationInfo(spec.packageName, 0, userHandle) ?.uid
+        }.getOrNull()
+        if (profileUid != null) return profileUid
+        val baseUid = runCatching {
+            context.packageManager
+                .getApplicationInfo(
+                    spec.packageName,
+                    PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong()),
+                )
+                .uid
+        }.getOrNull() ?: return null
+        return spec.userId * ANDROID_PER_USER_UID_RANGE + (baseUid % ANDROID_PER_USER_UID_RANGE)
     }
 
     private fun queryPackageInfo(packageName: String): PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -168,9 +197,12 @@ internal class RootTunPackageResolver(
         @Suppress("DEPRECATION") context.packageManager.getPackageInfo(packageName, 0)
     }
 
-    private fun installedPackageUidMap(): Map<String, Int> = installedPackages().asSequence().mapNotNull { packageInfo ->
-        packageInfo.applicationInfo?.uid?.let { uid -> packageInfo.packageName to uid }
-    }.toMap()
+    private fun installedPackageUidMap(): Map<String, Int> {
+        val currentUserId = currentAndroidUserId()
+        return installedPackages().asSequence().mapNotNull { packageInfo ->
+            packageInfo.applicationInfo?.uid?.let { uid -> formatUserPackageKey(packageInfo.packageName, currentUserId) to uid }
+        }.toMap()
+    }
 
     private fun hasInstalledAppsPermission(): Boolean {
         val permission = MIUI_GET_INSTALLED_APPS_PERMISSION

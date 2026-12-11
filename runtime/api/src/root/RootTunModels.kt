@@ -135,7 +135,8 @@ interface RootTunStateStoreFactoryContract {
 
 interface RootPackageQueryContract {
     fun hasRootAccess(): Boolean
-    fun queryInstalledPackageNames(): Set<String>?
+    /** 返回已安装的包实例键：用户 0 为 `pkg`，其他用户为 `pkg#userId`。 */
+    fun queryInstalledPackageKeys(): Set<String>?
 }
 
 // ── RootTunBindingContract ──────────────────────────────────────────────
