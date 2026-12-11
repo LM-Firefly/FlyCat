@@ -40,7 +40,7 @@ ktor = "3.6.2"
 libsu = "6.0.0"
 lifecycle = "2.11.1"
 lyricist = "1.9.0"
-miuix = "0.9.5-rc05"
+miuix = "0.9.5-rc06"
 mlkitBarcodeScanning = "17.3.0"
 # @keep 按 ABI 选择的 32 位 MMKV，仅被 build 脚本 resolutionStrategy 程序化引用
 mmkv32 = "1.3.14"

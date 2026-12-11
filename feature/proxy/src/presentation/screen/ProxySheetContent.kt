@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -165,6 +166,11 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
         if (groupTabsMode) groupSelection.clearSelection()
         windowView.invalidate()
     }
+    val targetGroup = selectedGroupName?.let { name -> proxyGroups.firstOrNull { group -> group.name == name } }
+    val groupIconLookup: (String) -> String? = { name -> proxyGroups.firstOrNull { it.name == name }?.icon }
+    // 标签页模式的 pagerState 上提：组名 tab 条与链路条都在标题带（渐进模糊带前景层），需跟随当前页切换。
+    val tabsPagerState = rememberPagerState { proxyGroups.size }
+    val headerChain = if (groupTabsMode) proxyGroups.getOrNull(tabsPagerState.currentPage)?.chainPath.orEmpty() else targetGroup?.chainPath.orEmpty()
     // key 包裹整张弹层：每次导航重建子树，杜绝"标题新/按钮旧/网格旧"的陈旧作用域混合态。
     key(selectedGroupName) {
         AppActionBottomSheet(
@@ -200,6 +206,32 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
                     }
                 }
             },
+            // 标签页模式：组名 tab 条与链路条一并置于标题带（headerBottomContent）前景层，次序与代理主页顶栏一致（标签栏 → 链路条），滚动激活渐进模糊时不被渐隐；下钻视图仅有链路条。
+            headerBottomContent = if ((groupTabsMode && proxyGroups.isNotEmpty()) || headerChain.isNotEmpty()) {
+                {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (groupTabsMode && proxyGroups.isNotEmpty()) {
+                            NodeTabs(
+                                groups = proxyGroups,
+                                selectedIndex = tabsPagerState.currentPage,
+                                onSelect = { index -> coroutineScope.launch { tabsPagerState.animateScrollToPage(index) } },
+                                // 标题带槽内容已带 16dp 横内缩：去掉 tab 条默认 12dp 横内缩，与下方链路条左右对齐。
+                                modifier = Modifier.fillMaxWidth().padding(vertical = UiDp.dp8),
+                            )
+                        }
+                        if (headerChain.isNotEmpty()) {
+                            ProxyChainIndicator(
+                                chain = headerChain,
+                                // 与 Proxy.kt 同节奏：下缘外距补偿行盒下落白。
+                                modifier = Modifier.fillMaxWidth().padding(bottom = UiDp.dp7),
+                                groupIconLookup = groupIconLookup,
+                                // 标题带槽与正文列同带 16dp 横内缩、节点网格无额外内缩：关闭 Card 的屏幕级水平内缩，链路条与卡片网格左右对齐。
+                                applyHorizontalPadding = false,
+                            )
+                        }
+                    }
+                }
+            } else null,
             endAction = {
                 if (selectedGroup != null) {
                     AppBottomSheetIconAction(
@@ -248,13 +280,13 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
             material = glassCardMaterial(),
         ) {
             // 即时切换（不走 AnimatedContent）：过渡帧会同时组合新旧两棵卡片树，软渲染下整帧重录制可达数百毫秒，表现为"第一次点击不生效"。
-            val targetGroup = selectedGroupName?.let { name -> proxyGroups.firstOrNull { group -> group.name == name } }
             if (groupTabsMode && proxyGroups.isNotEmpty()) {
                 ProxySheetTabsContent(
                     proxyViewModel = proxyViewModel,
                     groups = proxyGroups,
+                    pagerState = tabsPagerState,
                     displayMode = displayMode,
-                    groupIconLookup = { name -> proxyGroups.firstOrNull { it.name == name }?.icon },
+                    groupIconLookup = groupIconLookup,
                     searchQuery = nodeSearchQuery,
                     onSearchQueryChange = { nodeSearchQuery = it },
                     searchVisible = nodeSearchVisible,
@@ -278,7 +310,7 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
                     onTestDelay = triggerSelectedGroupDelayTest,
                     sheetHeightFraction = NOTIFICATION_PROXY_SHEET_HEIGHT_FRACTION,
                     listState = nodeListState,
-                    groupIconLookup = { name -> proxyGroups.firstOrNull { it.name == name }?.icon },
+                    groupIconLookup = groupIconLookup,
                     searchQuery = nodeSearchQuery,
                     onSearchQueryChange = { nodeSearchQuery = it },
                     searchVisible = nodeSearchVisible,
@@ -297,7 +329,7 @@ private fun ProxySheetNodeContent(
     onTestDelay: () -> Unit,
     sheetHeightFraction: Float,
     listState: LazyListState,
-    // 各视图弹窗高度恒定（默认与分组视图同高），切换不触发壁纸层重录制/全表面重采样；标签页模式的 pager 页槽传 fillMaxSize 由槽位定高。
+    // 正文高度恒定（与分组视图同高）；链路条计入标题带后节点视图整体略高，切换由弹层重建动画吸收。
     modifier: Modifier = Modifier.fillMaxWidth().height(rememberNodeSheetHeight(sheetHeightFraction)),
     groupIconLookup: ((String) -> String?)? = null,
     searchQuery: String = "",
@@ -338,16 +370,6 @@ private fun ProxySheetNodeContent(
     val onSingleNodeTestClick = remember(group.name, proxyViewModel) { { proxyName: String -> proxyViewModel.testProxyDelay(group.name, proxyName) } }
     val delayTestProgress by proxyViewModel.delayTestProgress.collectAsStateWithLifecycle()
     Column(modifier = modifier) {
-        if (group.chainPath.isNotEmpty()) {
-            ProxyChainIndicator(
-                chain = group.chainPath,
-                // 与 Proxy.kt 同节奏：下缘外距补偿行盒下落白。
-                modifier = Modifier.fillMaxWidth().padding(bottom = UiDp.dp7),
-                groupIconLookup = groupIconLookup,
-                // 弹层内容列已带 16dp 内缩、节点网格无额外内缩：关闭 Card 的屏幕级水平内缩，链路条与卡片网格左右对齐。
-                applyHorizontalPadding = false,
-            )
-        }
         if (searchVisible) {
             LaunchedEffect(listState) {
                 snapshotFlow { listState.isScrollInProgress }
@@ -391,13 +413,14 @@ private fun ProxySheetNodeContent(
 }
 
 /**
- * 「标签页模式」弹层内容：组名 tab 条 + 每组一页节点列表，与钻取式「组列表 ↔ 节点列表」互斥（由调用方分支选择）。
- * 每页复用 [ProxySheetNodeContent]（链路条/搜索/下拉测速/节点网格），搜索状态跨页共享。
+ * 「标签页模式」弹层内容：每组一页节点列表（组名 tab 条与链路条由调用方渲染在标题带，位于渐进模糊带前景层）。
+ * 每页复用 [ProxySheetNodeContent]（搜索/下拉测速/节点网格），搜索状态跨页共享。
  */
 @Composable
 private fun ProxySheetTabsContent(
     proxyViewModel: ProxyViewModel,
     groups: List<ProxyGroupInfo>,
+    pagerState: PagerState,
     displayMode: ProxyDisplayMode,
     groupIconLookup: ((String) -> String?)? = null,
     searchQuery: String = "",
@@ -406,47 +429,37 @@ private fun ProxySheetTabsContent(
     onSearchVisibleChange: (Boolean) -> Unit = {},
 ) {
     val coroutineScope = rememberCoroutineScope()
-    val pagerState = rememberPagerState { groups.size }
-    // 总高与分组/节点视图同为 sheetHeight（tab 条 + pager 页占余量）：各视图弹窗高度恒定，切换不触发壁纸层重录制/全表面重采样。
+    // 正文与分组/节点视图同为 sheetHeight（pager 直接占满正文区）：切换视图时正文区高度恒定，头部（tab 条/链路条）差异只改变标题带高度。
     val sheetHeight = rememberNodeSheetHeight(NOTIFICATION_PROXY_SHEET_HEIGHT_FRACTION)
-    Column(modifier = Modifier.fillMaxWidth().height(sheetHeight)) {
-        NodeTabs(
-            groups = groups,
-            selectedIndex = pagerState.currentPage,
-            onSelect = { index -> coroutineScope.launch { pagerState.animateScrollToPage(index) } },
-            // 弹层内容列已带 16dp 内缩、节点网格无额外内缩：tab 条去除非对称横内缩，与卡片网格左右对齐。
-            modifier = Modifier.fillMaxWidth().padding(vertical = UiDp.dp8),
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxWidth().height(sheetHeight),
+        beyondViewportPageCount = 0,
+        // 与 ProxyGroupTabsPane 同款：禁用 pager 拉伸过滚动；其嵌套滚动连接会吞掉子列表的竖向滚动，导致节点列表在 pager 内无法滚动。
+        overscrollEffect = null,
+        pageNestedScrollConnection = NoOpNestedScrollConnection,
+    ) { page ->
+        val group = groups[page]
+        val listState = rememberSaveable(group.name, saver = LazyListState.Saver) { LazyListState() }
+        ProxySheetNodeContent(
+            proxyViewModel = proxyViewModel,
+            group = group,
+            displayMode = displayMode,
+            onTestDelay = {
+                coroutineScope.launch {
+                    if (listState.isScrolledFromTop()) listState.animateScrollToItem(0)
+                }
+                proxyViewModel.testDelay(group.name)
+            },
+            sheetHeightFraction = NOTIFICATION_PROXY_SHEET_HEIGHT_FRACTION,
+            listState = listState,
+            modifier = Modifier.fillMaxSize(),
+            groupIconLookup = groupIconLookup,
+            searchQuery = searchQuery,
+            onSearchQueryChange = onSearchQueryChange,
+            searchVisible = searchVisible,
+            onSearchVisibleChange = onSearchVisibleChange,
         )
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            beyondViewportPageCount = 0,
-            // 与 ProxyGroupTabsPane 同款：禁用 pager 拉伸过滚动；其嵌套滚动连接会吞掉子列表的竖向滚动，导致节点列表在 pager 内无法滚动。
-            overscrollEffect = null,
-            pageNestedScrollConnection = NoOpNestedScrollConnection,
-        ) { page ->
-            val group = groups[page]
-            val listState = rememberSaveable(group.name, saver = LazyListState.Saver) { LazyListState() }
-            ProxySheetNodeContent(
-                proxyViewModel = proxyViewModel,
-                group = group,
-                displayMode = displayMode,
-                onTestDelay = {
-                    coroutineScope.launch {
-                        if (listState.isScrolledFromTop()) listState.animateScrollToItem(0)
-                    }
-                    proxyViewModel.testDelay(group.name)
-                },
-                sheetHeightFraction = NOTIFICATION_PROXY_SHEET_HEIGHT_FRACTION,
-                listState = listState,
-                modifier = Modifier.fillMaxSize(),
-                groupIconLookup = groupIconLookup,
-                searchQuery = searchQuery,
-                onSearchQueryChange = onSearchQueryChange,
-                searchVisible = searchVisible,
-                onSearchVisibleChange = onSearchVisibleChange,
-            )
-        }
     }
 }
 

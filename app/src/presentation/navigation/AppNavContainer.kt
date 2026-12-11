@@ -245,7 +245,7 @@ fun AppNavContainer(component: AppNavigationComponent) {
     }
     // 壁纸录制层上提到导航根：页面卡片与弹层宿主（ProfilesDialogHost 等位于 GlassScaffold 外）共享同一 LocalGlassBackdrop。
     val shaderSupported = isRuntimeShaderSupported()
-    val wallpaperBackdrop = rememberLayerBackdrop { drawContent() }
+    val wallpaperBackdrop = rememberLayerBackdrop()
     val glassBackdrop = if (appBackground.enabled && shaderSupported) wallpaperBackdrop else null
     CompositionLocalProvider(LocalAppBackground provides appBackground, LocalGlassBackdrop provides glassBackdrop) {
         // 全局 toast 对话框宿主：miuix 弹出层注册进 Scaffold 持有的 dialogStates 渲染。
