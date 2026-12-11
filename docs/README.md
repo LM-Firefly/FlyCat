@@ -33,7 +33,7 @@
 - **Multi-language**: English, 简体中文, 繁體中文, 日本語, Русский
 - **Deep links**: `flycat://` scheme for direct navigation to pages and screens
 - **WiFi automation**: Automatic profile switching based on WiFi SSID
-- **Access control**: Per-app and per-domain proxy routing rules
+- **Access control**: Per-app proxy routing, including dual-app / work-profile and secondary-user apps
 - **Native layer**: Rust JNI engine (override compiler + JS runtime) + Go native (tunnel/config/proxy) + Rust lib.rs loader
 
 ## Usage

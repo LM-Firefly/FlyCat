@@ -4,6 +4,37 @@
 
 ## [Unreleased][]
 
+### 新增
+
+- **多用户访问控制**：应用键支持 `包名#用户ID`（主用户保持裸包名），Root TUN / eBPF 下可选择双开 / 分身、工作资料与次要用户的应用并生效——root 经 `list packages --user all` 枚举全设备包实例，搜索 / 排序 / 导入导出全程使用显式键；VpnService 按用户隔离，仅列出并路由当前用户应用；跨用户应用图标叠加多用户角标，ROM 未加角标时自绘（`feat(settings)`）
+- **访问控制失败可见性**：选中包的 UID 解析失败时直接拒绝生成运行配置，并经控制器 `applyErrors` 以 Toast 提示，不再静默丢弃部分 UID；非主用户上旧版裸包名自动回写 `包名#用户ID`，避免后续被按其他用户解释（`feat(settings)`）
+- **连接速度排序**：连接页新增按上行 / 下行速度排序，支持升 / 降序切换（再次点击同项翻转方向），排序菜单显示 ↑/↓ 方向指示；连接卡与详情链路节点渲染策略组图标（`feat(dashboard)`）
+- **分段标签页滑动切换**：流量统计 / 连接 / 特权服务改用 HorizontalPager，分段标签指示器按 pageFraction 随手势连续移动，两页数据同时供给（`feat(ui)`）
+
+### 修复
+
+- **代理折叠面包屑宽度**：折叠面包屑行修正宽度预算（不再重复扣减导航按钮），保留根段 / 段名两处点击目标（`fix(ui)`）
+- **玻璃圆钮按压动画**：miuix rc01 移除交互源导致按压动画丢失，玻璃圆钮改用 FloatingActionButton + 常驻中性玻璃材质，并补齐禁用语义（`fix(ui)`）
+- **内核目录创建**：KernelManager 创建库目录失败时抛错，不再静默继续（`fix(runtime)`）
+
+### 性能优化
+
+- **连接事件合批**：native join / close 事件对称合批——100ms 窗口 / 128 条一批，每批单次序列化、单次 JNI 推送（close 整批以 `\x03` 分隔、join 改 JSON 数组）；Kotlin 逐事件解析并隔离单事件失败，乱序由 native discard 与 4096 条最近关闭 LRU 兜底。批格式要求内核与 APK 配套发布（`perf(native)`）
+- **设备姿态共享**：FlyTheme 每个子树只注册一份 rememberDeviceTilt 状态并经 LocalDeviceTilt 下发，边缘光复用同一状态，避免列表项重复注册传感器（`perf(ui)`）
+
+### 变更
+
+- **miuix rc 全链路升级**：0.9.5-beta04 → rc05；GlassTextField 迁移 TextFieldState API（InputTransformation 过滤、OutputTransformation 密文遮罩），图标迁移 miuix-icons-symbol（MiuixSymbol 静态快照），新增 GlassEntriesMenu 统一下拉 / 级联菜单并替换手写 GlassPopupHost 组装，AppDialog 迁移库 GlassDialog，顶栏新增 PureBlurTopAppBar 渐进模糊，底部弹层改原生悬浮标题带（`refactor(ui)`）
+- **代理页顶栏重构**：组 PagerState 上提、标题按可见列表驱动折叠，标签 / 链路 / 搜索置于前景层；标签页与钻取模式互斥、返回键优先关闭搜索、子 pager 到横滑边界才交还主 pager，标签页保留各组滚动位置；双栏布局支持 RTL（`feat(ui)`）
+- **图标画布统一**：69 个 FlyCat 图标统一 24dp 默认尺寸与 26×26 viewport、2.5 描边圆角端点；新增 EyeOff，Age 私钥输入支持显示 / 隐藏切换并同步无障碍描述（`feat(ui)`）
+- **构建链升级**：Gradle 9.9.3、Kotlin 2.5.0-RC2、AGP 9.6.0-alpha07、Compose 1.13.0 / BOM 2026.11.01、ktor 3.6.2、lifecycle 2.11.1、privKit 0.25.1；Go 依赖 enfein/mieru v3.40.0 / sing-shadowsocks v0.2.14 与 Rust Cargo.lock 同步；locale 移除 KSP / lyricist；Kotlin 2.5 未使用返回值检查整改 107 处（`chore(deps)`）
+- **供应链与清理**：网站 mermaid 传递依赖 dompurify 升级 3.5.1，消除两项 XSS 安全告警；CI action SHA 同步；mihomo 0001 补丁在无 PackageManager 时对 include/exclude-package 返回明确错误并更正注释适用面；删除无调用方的死代码（`chore`）
+
+### 文档
+
+- **关联项目指引**：AGENTS.md 新增 Kernel-Builder 与三个 mihomo 分支（MetaCubeX / vernesong / liuran001）本地检查目录、channel 对应与补丁同步关系，并更正「AGENTS.md 被 gitignore 忽略」的过时说明（`docs`）
+- **访问控制说明**：应用指南与双语 README 更新多用户访问控制——`包名#用户ID` 选择键、Root TUN / eBPF 跨用户生效与 VpnService 仅当前用户限制（`docs`）
+
 ## [0.6.1][] - 2026-11-25
 
 ### 新增

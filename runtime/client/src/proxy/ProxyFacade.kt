@@ -488,8 +488,8 @@ class ProxyFacade(private val context: Context, private val networkSettingsStora
         return rootTunManager.hasRootPackageAccess()
     }
 
-    override fun queryInstalledRootPackageNames(): Set<String>? {
-        return rootTunManager.queryInstalledRootPackageNames()
+    override fun queryInstalledRootPackageKeys(): Set<String>? {
+        return rootTunManager.queryInstalledRootPackageKeys()
     }
 
     override suspend fun refreshProxyGroups(force: Boolean) {
