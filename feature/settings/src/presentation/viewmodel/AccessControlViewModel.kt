@@ -28,16 +28,22 @@ import com.github.lmfirefly.flycat.core.contract.NetworkSettingsReader
 import com.github.lmfirefly.flycat.core.contract.Preference
 import com.github.lmfirefly.flycat.core.model.AccessControlMode
 import com.github.lmfirefly.flycat.core.model.AccessControlImportStrategy
+import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
+import com.github.lmfirefly.flycat.core.util.currentAndroidUserId
+import com.github.lmfirefly.flycat.core.util.parseUserPackageSpec
 import com.github.lmfirefly.flycat.feature.settings.domain.InstalledAppsUseCase
 import com.github.lmfirefly.flycat.feature.settings.presentation.util.ChinaAppDetector
 import com.github.lmfirefly.flycat.presentation.viewmodel.AndroidContractStateViewModel
 import com.github.lmfirefly.flycat.presentation.viewmodel.LoadableState
 import com.github.lmfirefly.flycat.runtime.api.contract.ProxyControlContract
 import com.github.lmfirefly.flycat.locale.FlyTxt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -57,7 +63,9 @@ class AccessControlViewModel(
     >(application, UiState()) {
 
     data class AppInfo(
+        val key: String,
         val packageName: String,
+        val userId: Int = 0,
         val label: String,
         val isSystemApp: Boolean,
         val installTime: Long = 0L,
@@ -97,12 +105,16 @@ class AccessControlViewModel(
         override fun withMessage(message: String?): UiState = copy(message = message)
     }
 
-    val filteredApps: StateFlow<List<AppInfo>> = uiState.map { state ->
+    private var appLoadGeneration = 0L
+    private var appLoadJob: Job? = null
+
+    val filteredApps: StateFlow<List<AppInfo>> = combine(uiState, settings.runMode.state) { state, runMode ->
         filterApps(
             apps = state.apps,
             selectedPackages = state.selectedPackages,
             query = state.searchQuery,
             showSystemApps = state.showSystemApps,
+            includeCrossUserApps = runMode != RunMode.VpnService,
             sortMode = state.sortMode,
             selectedFirst = state.selectedFirst,
         )
@@ -116,6 +128,13 @@ class AccessControlViewModel(
 
     init {
         checkAndLoad()
+        viewModelScope.launch {
+            controller.applyErrors.collect { message -> postError(message, AccessControlUiEffect.ShowError(message)) }
+        }
+        // VpnService 按用户隔离；进入 root 模式（Tun/eBPF）后需重新加载，才能发现跨配置文件的应用程序。
+        viewModelScope.launch {
+            settings.runMode.state.drop(1).collect { mode -> if (mode != RunMode.VpnService) { loadApps() } }
+        }
     }
 
     private fun checkAndLoad() {
@@ -140,35 +159,52 @@ class AccessControlViewModel(
     }
 
     private fun loadApps() {
-        viewModelScope.launch {
+        val generation = ++appLoadGeneration
+        appLoadJob?.cancel()
+        appLoadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
 
-            val selectedPackages = settings.accessControlPackages.value
             val showSystemApps = settings.accessControlShowSystemApps.value
             val selectedFirst = settings.accessControlSelectedFirst.value
-            val apps = runCatching { withContext(Dispatchers.IO) { loadInstalledApps() } }.getOrElse {
+            val apps = try {
+                withContext(Dispatchers.IO) { loadInstalledApps() }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
                 _uiState.update { state ->
                     state.copy(isLoading = false, needsMiuiPermission = true)
                 }
                 return@launch
             }
+            if (generation != appLoadGeneration) return@launch
+            // 发现完成后才读取已存选择，避免用查询开始前的旧快照覆盖这期间的勾选更改。
+            val storedSelection = settings.accessControlPackages.value
+            val selectedPackages = normalizePackageSet(storedSelection)
+            // 旧版本保存的裸包名隐含调用用户；在非主用户上回写显式 `pkg#userId`，避免这些条目以后被按其他用户解释。
+            if (currentAndroidUserId() != 0 && storedSelection.any { '#' !in it }) { controller.applyPackages(selectedPackages) }
 
             _uiState.update { state ->
-                state.copy(
-                    isLoading = false,
-                    apps = apps,
-                    selectedPackages = selectedPackages,
-                    showSystemApps = showSystemApps,
-                    selectedFirst = selectedFirst,
-                )
+                if (generation != appLoadGeneration) { state } else {
+                    state.copy(
+                        isLoading = false,
+                        apps = apps,
+                        selectedPackages = selectedPackages,
+                        showSystemApps = showSystemApps,
+                        selectedFirst = selectedFirst,
+                    )
+                }
             }
         }
     }
 
+    private fun normalizePackageSet(packages: Set<String>): Set<String> = packages.mapNotNull { parseUserPackageSpec(it, currentAndroidUserId())?.key }.toSet()
+
     private fun loadInstalledApps(): List<AppInfo> {
-        return appsUseCase.loadInstalledApps().map { entry ->
+        return appsUseCase.loadInstalledApps(includeCrossUser = settings.runMode.value != RunMode.VpnService).map { entry ->
             AppInfo(
+                key = entry.key,
                 packageName = entry.packageName,
+                userId = entry.userId,
                 label = entry.label,
                 isSystemApp = entry.isSystemApp,
                 installTime = entry.installTime,
@@ -182,23 +218,28 @@ class AccessControlViewModel(
         selectedPackages: Set<String>,
         query: String,
         showSystemApps: Boolean,
+        includeCrossUserApps: Boolean,
         sortMode: SortMode = SortMode.LABEL,
         selectedFirst: Boolean = true,
         descending: Boolean = false,
     ): List<AppInfo> {
+        val currentUserId = currentAndroidUserId()
         val filtered = apps.filter { app ->
-            val matchesQuery = query.isEmpty() || app.label.contains(query, ignoreCase = true) || app.packageName.contains(query, ignoreCase = true)
+            val matchesUserFilter = includeCrossUserApps || app.userId == currentUserId
+            val matchesQuery = query.isEmpty() || app.label.contains(query, ignoreCase = true) || app.key.contains(query, ignoreCase = true)
             val matchesSystemFilter = showSystemApps || !app.isSystemApp
-            matchesQuery && matchesSystemFilter
+            matchesUserFilter && matchesQuery && matchesSystemFilter
         }
         val baseComparator = when (sortMode) {
-            SortMode.PACKAGE_NAME -> compareBy<AppInfo> { it.packageName.lowercase() }
-            SortMode.LABEL -> compareBy { it.label.lowercase() }
-            SortMode.INSTALL_TIME -> compareBy<AppInfo> { it.installTime }
-            SortMode.UPDATE_TIME -> compareBy<AppInfo> { it.updateTime }
+            SortMode.PACKAGE_NAME -> compareBy<AppInfo> { it.packageName.lowercase() }.thenBy { it.userId }
+            SortMode.LABEL -> compareBy<AppInfo> { it.label.lowercase() }
+                .thenBy { it.packageName.lowercase() }
+                .thenBy { it.userId }
+            SortMode.INSTALL_TIME -> compareBy<AppInfo> { it.installTime }.thenBy { it.userId }
+            SortMode.UPDATE_TIME -> compareBy<AppInfo> { it.updateTime }.thenBy { it.userId }
         }
         val comparator = if (selectedFirst) {
-            compareByDescending<AppInfo> { selectedPackages.contains(it.packageName) }
+            compareByDescending<AppInfo> { selectedPackages.contains(it.key) }
                 .then(if (descending) baseComparator.reversed() else baseComparator)
         } else {
             if (descending) baseComparator.reversed() else baseComparator
@@ -224,13 +265,13 @@ class AccessControlViewModel(
         _uiState.update { state -> state.copy(showSystemApps = show) }
     }
 
-    fun onAppSelectionChange(packageName: String, selected: Boolean) {
+    fun onAppSelectionChange(packageKey: String, selected: Boolean) {
         _uiState.update { state ->
             state.copy(
                 selectedPackages = if (selected) {
-                    state.selectedPackages + packageName
+                    state.selectedPackages + packageKey
                 } else {
-                    state.selectedPackages - packageName
+                    state.selectedPackages - packageKey
                 }
             )
         }
@@ -238,28 +279,28 @@ class AccessControlViewModel(
     }
 
     fun selectAll() {
-        val currentFilteredPackages = filteredApps.value.mapTo(linkedSetOf()) { it.packageName }
+        val currentFilteredKeys = filteredApps.value.mapTo(linkedSetOf()) { it.key }
         _uiState.update { state ->
-            state.copy(selectedPackages = state.selectedPackages + currentFilteredPackages)
+            state.copy(selectedPackages = state.selectedPackages + currentFilteredKeys)
         }
         persistSelectionAndApply()
     }
 
     fun deselectAll() {
-        val currentFilteredPackages = filteredApps.value.mapTo(linkedSetOf()) { it.packageName }
+        val currentFilteredKeys = filteredApps.value.mapTo(linkedSetOf()) { it.key }
         _uiState.update { state ->
-            state.copy(selectedPackages = state.selectedPackages - currentFilteredPackages)
+            state.copy(selectedPackages = state.selectedPackages - currentFilteredKeys)
         }
         persistSelectionAndApply()
     }
 
     fun invertSelection() {
-        val currentFilteredPackages = filteredApps.value.mapTo(linkedSetOf()) { it.packageName }
+        val currentFilteredKeys = filteredApps.value.mapTo(linkedSetOf()) { it.key }
         _uiState.update { state ->
             val newSelectedPackages = state.selectedPackages.toMutableSet()
-            currentFilteredPackages.forEach { pkg ->
-                if (!newSelectedPackages.add(pkg)) {
-                    newSelectedPackages.remove(pkg)
+            currentFilteredKeys.forEach { pkgKey ->
+                if (!newSelectedPackages.add(pkgKey)) {
+                    newSelectedPackages.remove(pkgKey)
                 }
             }
             state.copy(selectedPackages = newSelectedPackages)
@@ -283,20 +324,20 @@ class AccessControlViewModel(
             _uiState.update { it.copy(isLoading = true) }
             val chinaPackages = runCatching {
                 chinaAppDetector.detectChinaPackages(
-                    currentFiltered.map {
-                        ChinaAppDetector.Candidate(it.packageName, it.updateTime)
-                    }
+                    currentFiltered
+                        .distinctBy { it.packageName }
+                        .map { ChinaAppDetector.Candidate(it.packageName, it.updateTime) }
                 )
             }.getOrElse {
                 _uiState.update { state -> state.copy(isLoading = false) }
                 return@launch
             }
             _uiState.update { state ->
-                val currentPackages = currentFiltered.mapTo(linkedSetOf()) { it.packageName }
-                val targetPackages = currentFiltered.filter { (it.packageName in chinaPackages) == selectChina }.mapTo(linkedSetOf()) { it.packageName }
+                val currentKeys = currentFiltered.mapTo(linkedSetOf()) { it.key }
+                val targetKeys = currentFiltered.filter { (it.packageName in chinaPackages) == selectChina }.mapTo(linkedSetOf()) { it.key }
                 state.copy(
                     isLoading = false,
-                    selectedPackages = state.selectedPackages.minus(currentPackages).plus(targetPackages),
+                    selectedPackages = state.selectedPackages.minus(currentKeys).plus(targetKeys),
                 )
             }
             persistSelectionAndApply()
@@ -313,8 +354,14 @@ class AccessControlViewModel(
     }
 
     fun importPackages(text: String): Int {
-        val packages = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        val validPackages = packages.intersect(_uiState.value.apps.mapTo(linkedSetOf()) { it.packageName })
+        val currentUserId = currentAndroidUserId()
+        val includeCrossUserApps = settings.runMode.value != RunMode.VpnService
+        val packages = text.lines().mapNotNull { parseUserPackageSpec(it, currentUserId)?.key }.toSet()
+        val allowedKeys = _uiState.value.apps
+            .asSequence()
+            .filter { includeCrossUserApps || it.userId == currentUserId }
+            .mapTo(linkedSetOf()) { it.key }
+        val validPackages = packages.intersect(allowedKeys)
 
         _uiState.update { state ->
             state.copy(

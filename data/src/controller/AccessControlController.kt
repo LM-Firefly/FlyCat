@@ -35,6 +35,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,6 +49,8 @@ class AccessControlController(
 ) : AccessControlControllerContract, java.io.Closeable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var applyJob: Job? = null
+    private val _applyErrors = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    override val applyErrors: SharedFlow<String> = _applyErrors.asSharedFlow()
     override fun close() { scope.cancel() }
 
     override fun setAccessControlMode(mode: AccessControlMode) {
@@ -80,6 +85,8 @@ class AccessControlController(
                 commandExecutor.restartProxy(targetMode)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
+                // 保留现有会话，而不是应用部分 UID 列表；同时把失败上报到 UI。
+                _applyErrors.tryEmit(error.message ?: "Access control changes could not be applied.")
             }
         }
     }
