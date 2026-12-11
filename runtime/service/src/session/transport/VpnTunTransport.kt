@@ -31,7 +31,9 @@ import com.github.lmfirefly.flycat.core.Clash.startHttp
 import com.github.lmfirefly.flycat.core.Clash.startTun
 import com.github.lmfirefly.flycat.core.Clash.stopHttp
 import com.github.lmfirefly.flycat.core.Clash.stopTun
+import com.github.lmfirefly.flycat.core.util.currentAndroidUserId
 import com.github.lmfirefly.flycat.core.util.network.parseInetSocketAddress
+import com.github.lmfirefly.flycat.core.util.parseUserPackageSpec
 import com.github.lmfirefly.flycat.runtime.api.constants.Components
 import com.github.lmfirefly.flycat.runtime.api.session.RuntimeSpec
 import com.github.lmfirefly.flycat.runtime.service.R
@@ -179,28 +181,34 @@ class VpnTunTransport(
     }
 
     /**
-     * Per-app routing based solely on UI access control settings. Config-level
-     * `tun.include-package` / `tun.exclude-package` are intentionally ignored here;
-     * only the user's selections from the access control screen take effect.
+     * 逐应用路由只取决于 UI 访问控制设置。
+     * 配置级别的 `tun.include-package` / `tun.exclude-package` 在此被有意忽略；
+     * 只采用用户在访问控制界面的选择。
      */
     private fun VpnService.Builder.configurePerAppRouting() {
+        // VpnService 按 Android 用户隔离：其他用户的条目无法在此路由，只保留当前用户的包。
+        val currentUserId = currentAndroidUserId()
+        val currentUserPackages = store.accessControlPackages
+            .mapNotNull { parseUserPackageSpec(it, currentUserId) }
+            .filter { it.userId == currentUserId }
+            .mapTo(linkedSetOf()) { it.packageName }
         startupLogStore.append(
             "LOCAL_TUN per-app routing: ui mode=${store.accessControlMode}" +
-                " packages=${store.accessControlPackages.size}"
+                " packages=${currentUserPackages.size}"
         )
         when (store.accessControlMode) {
             AccessControlMode.AcceptSelected -> {
-                (store.accessControlPackages + vpnService.packageName).forEach {
+                (currentUserPackages + vpnService.packageName).forEach {
                     val _ = runCatching { addAllowedApplication(it) }
                 }
             }
             AccessControlMode.RejectSelected -> {
-                (store.accessControlPackages - vpnService.packageName).forEach {
+                (currentUserPackages - vpnService.packageName).forEach {
                     val _ = runCatching { addDisallowedApplication(it) }
                 }
             }
             AccessControlMode.AcceptAll -> Unit
-            // RejectAll: only allow the VPN service itself; no other app routes through VPN.
+            // RejectAll：仅允许 VPN 服务本身；不允许其他应用通过 VPN 连接。
             AccessControlMode.RejectAll -> {
                 addAllowedApplication(vpnService.packageName)
             }

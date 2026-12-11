@@ -50,7 +50,7 @@ interface ProxyControlContract : ProxyGroupRepository, ConnectionRepository {
     suspend fun stopProxy(mode: RunMode? = null)
     suspend fun reconcileRuntimeState()
     fun hasRootPackageAccess(): Boolean
-    fun queryInstalledRootPackageNames(): Set<String>?
+    fun queryInstalledRootPackageKeys(): Set<String>?
     suspend fun evaluateRootAccess(): RootAccessStatus
     fun applyRemoteControllerState()
     fun isRemoteControllerActive(): Boolean
