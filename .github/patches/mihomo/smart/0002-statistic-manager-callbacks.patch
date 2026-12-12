@@ -1,5 +1,5 @@
 From: FlyCat local customization
-Subject: [PATCH] tunnel/statistic: add event-driven traffic push & idle dormancy ticker (smart)
+Subject: [PATCH] tunnel/statistic + adapter: traffic push & dormancy ticker, exit-probe handshake fix (smart)
 
 Add OnJoin/OnLeave/OnTrafficUpdate callbacks to Manager for real-time
 traffic statistics push to the Android layer, and replace the always-on
@@ -24,6 +24,14 @@ This single patch supersedes the former separate idle-dormancy patch:
 the two were an atomic unit (0004's pre-image was 0002's post-image).
 Not needed on the eBPF channel, whose upstream already carries the
 dormancy design.
+
+Also repair the smart exit-probe call site left behind by vernesong's
+merge of upstream Alpha: BuildWebsocketHandshakeState gained a
+*component/tls.Config parameter (ECH-aware outer ALPN) and every other
+call site (vmess, shadowtls) moved to the two-argument form, but
+adapter.statusRequest still passed one argument, breaking the smart
+build. Pass the UConfig that already backs uConn, matching the upstream
+call sites.
 diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
 index 69ea5928c..fa2609aa2 100644
 --- a/tunnel/statistic/manager.go
@@ -283,3 +291,16 @@ index 3172210db..56c942734 100644
  		},
  		pushToManager:        pushToManager,
  		uploadBucketWindow:   newBucketWindow(10, 100),
+diff --git a/adapter/adapter.go b/adapter/adapter.go
+index 6db1e6eb..c107a605 100644
+--- a/adapter/adapter.go
++++ b/adapter/adapter.go
+@@ -557,7 +557,7 @@ func (p *Proxy) statusRequest(ctx context.Context, rawURL string, extraHeader ht
+ 			uCfg := tls.UConfig(tlsConfig)
+ 			uCfg.ServerName = serverName
+ 			uConn := tls.UClient(rawConn, uCfg, fingerprint)
+-			if err := tls.BuildWebsocketHandshakeState(uConn); err != nil {
++			if err := tls.BuildWebsocketHandshakeState(uConn, uCfg); err != nil {
+ 				_ = rawConn.Close()
+ 				return nil, err
+ 			}
