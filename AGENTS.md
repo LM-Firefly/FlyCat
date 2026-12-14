@@ -83,6 +83,10 @@ forks. Local checkouts (Windows):
   <https://github.com/liuran001/mihomo> (branch `Alpha`). Source for the Kernel-Builder `ebpf`
   channel (`with_ebpf` build tag; **arm64-v8a/x86_64 only**) and the `ebpf/` patch set;
   `sync-kernel.sh` has no ebpf option.
+- **miuix (upstream Compose UI library)** — `D:\firefly\Documents\Github\YuKongA\miuix` ·
+  <https://github.com/compose-miuix-ui/miuix>. Source of the `top.yukonga.miuix.kmp:*` dependencies
+  (version `miuix` in `gradle/libs.versions.toml`); check glass/blur/material behaviour and API
+  semantics in `miuix-glass`/`miuix-blur`/`miuix-material` here instead of guessing from call sites.
 
 ## Build order (required)
 

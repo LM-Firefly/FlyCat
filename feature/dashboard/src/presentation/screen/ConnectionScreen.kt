@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -132,6 +134,7 @@ fun ConnectionScreen(navigator: Navigator) {
     val spacing = AppTheme.spacing
     val scrollBehavior = MiuixScrollBehavior()
     var showSearchBar by remember { mutableStateOf(false) }
+    var bottomContentHeightPx by remember { mutableIntStateOf(0) }
     val searchState = rememberTextFieldState(state.searchQuery)
     var showSortPopup by remember { mutableStateOf(false) }
     var selectedConnection by remember { mutableStateOf<com.github.lmfirefly.flycat.core.model.ConnectionInfo?>(null) }
@@ -219,11 +222,7 @@ fun ConnectionScreen(navigator: Navigator) {
                                     )
                                 },
                             ),
-                            GlassTopAction(
-                                icon = MiuixSymbol.Search,
-                                contentDescription = FlyTxt.Connection.Search,
-                                onClick = { showSearchBar = !showSearchBar },
-                            ),
+                            GlassTopAction(icon = MiuixSymbol.Search, contentDescription = FlyTxt.Connection.Search, onClick = { showSearchBar = !showSearchBar }),
                             GlassTopAction(
                                 icon = MiuixSymbol.Delete,
                                 contentDescription = FlyTxt.Connection.CloseAll,
@@ -242,22 +241,41 @@ fun ConnectionScreen(navigator: Navigator) {
                     )
                 },
                 bottomContent = {
-                    AppSegmentedTabRow(
-                        tabs = tabs,
-                        selectedTabIndex = pagerState.currentPage,
-                        onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
-                        pageFraction = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
-                        modifier = Modifier.padding(top = spacing.space20, start = spacing.screenHorizontal, end = spacing.screenHorizontal),
-                    )
+                    Column(Modifier.onSizeChanged { bottomContentHeightPx = it.height }) {
+                        AppSegmentedTabRow(
+                            tabs = tabs,
+                            selectedTabIndex = pagerState.currentPage,
+                            onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                            pageFraction = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                            modifier = Modifier.padding(top = spacing.space20, start = spacing.screenHorizontal, end = spacing.screenHorizontal),
+                        )
+                        // 搜索框与 TabRow 同处 bottomContent 一层（渐进模糊上层、折叠不缩）：钉在顶栏玻璃带里，列表上滑从下方钻过，不会滑到 TabRow 下层。
+                        AnimatedVisibility(
+                            visible = showSearchBar,
+                            enter = expandVertically(
+                                animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing),
+                                expandFrom = Alignment.Top,
+                            ) + fadeIn(animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing)),
+                            exit = shrinkVertically(
+                                animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing),
+                                shrinkTowards = Alignment.Top,
+                            ) + fadeOut(animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing)),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal, vertical = spacing.space8), verticalAlignment = Alignment.CenterVertically,
+                            ) { GlassTextField(state = searchState, modifier = Modifier.weight(1f), label = FlyTxt.Connection.SearchHint, lineLimits = TextFieldLineLimits.SingleLine) }
+                        }
+                    }
                 },
             )
         }
     ) { innerPadding ->
         val mainLikePadding = rememberStandalonePageMainPadding()
-        // 搜索框固定在列表外，避免随列表滚动而移出屏幕；TabRow 已置于 TopBar 的 bottomContent，位于渐进模糊上层。
-        // TopBar 大标题折叠时 heightOffset（≤0）只做视觉位移，innerPadding.top 仍是展开高度，故在测量阶段把顶部间距一并收缩；但收缩量不能超过折叠增量，否则表头会钻到 mini topbar 下方被裁（下限 = 状态栏 + CollapsedHeight）。
+        // 内容区只承载列表；搜索框已与 TabRow 同层（TopBar bottomContent，渐进模糊上层、折叠不缩），列表上滑时从其下方钻过。
+        // TopBar 大标题折叠时 heightOffset（≤0）只做视觉位移，innerPadding.top 仍是展开高度，故在测量阶段把顶部间距一并收缩；
+        // 下限 = 状态栏 + CollapsedHeight + bottomContent 实测高（TabRow＋搜索框玻璃带）：heightOffset 的收缩范围不含钉住的 bottomContent，收到底时内容会钻进玻璃带，须按带底封住。
         val density = LocalDensity.current
-        val minTopPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopAppBarDefaults.CollapsedHeight).toPx() }
+        val minTopPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TopAppBarDefaults.CollapsedHeight).toPx() } + bottomContentHeightPx
         Column(
             modifier = Modifier.layout { measurable, constraints ->
                 val topPx = (innerPadding.calculateTopPadding().toPx() + scrollBehavior.state.heightOffset).coerceAtLeast(minTopPx).toInt()
@@ -265,29 +283,6 @@ fun ConnectionScreen(navigator: Navigator) {
                 layout(constraints.maxWidth, placeable.height + topPx) { placeable.place(0, topPx) }
             },
         ) {
-            AnimatedVisibility(
-                visible = showSearchBar,
-                enter = expandVertically(
-                    animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing),
-                    expandFrom = Alignment.Top,
-                ) + fadeIn(animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing)),
-                exit = shrinkVertically(
-                    animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing),
-                    shrinkTowards = Alignment.Top,
-                ) + fadeOut(animationSpec = tween(AnimationSpecs.DURATION_CROSSFADE, easing = AnimationSpecs.StandardEasing)),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal, vertical = spacing.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlassTextField(
-                        state = searchState,
-                        modifier = Modifier.weight(1f),
-                        label = FlyTxt.Connection.SearchHint,
-                        lineLimits = TextFieldLineLimits.SingleLine,
-                    )
-                }
-            }
             // 与 ScreenLazyColumn 同款：禁用 pager 拉伸过滚动，其嵌套滚动仲裁会吞掉页内列表的竖向滚动。
             HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 0, overscrollEffect = null, pageNestedScrollConnection = NoOpNestedScrollConnection) { page ->
                 val tab = if (page == 0) ConnectionTab.ACTIVE else ConnectionTab.CLOSED

@@ -443,6 +443,8 @@ public object FlyTxt {
             public val AppBackgroundOff: String get() = FlyLocaleManager.activeStrings.AppSettings.Interface.AppBackgroundOff
             public val AppBackgroundDynamic: String get() = FlyLocaleManager.activeStrings.AppSettings.Interface.AppBackgroundDynamic
             public val AppBackgroundWallpaper: String get() = FlyLocaleManager.activeStrings.AppSettings.Interface.AppBackgroundWallpaper
+            public val AppBackgroundSystemWallpaper: String get() = FlyLocaleManager.activeStrings.AppSettings.Interface.AppBackgroundSystemWallpaper
+            public val AppBackgroundSystemWallpaperDenied: String get() = FlyLocaleManager.activeStrings.AppSettings.Interface.AppBackgroundSystemWallpaperDenied
         }
         public object BlurEffects {
             public val CardEffectsTitle: String get() = FlyLocaleManager.activeStrings.AppSettings.Interface.BlurEffects.CardEffectsTitle

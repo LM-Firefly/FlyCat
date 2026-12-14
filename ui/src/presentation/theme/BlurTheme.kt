@@ -44,7 +44,9 @@ import top.yukonga.miuix.kmp.material.EdgeStroke
 import top.yukonga.miuix.kmp.material.EdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassColorBlendMode
 import top.yukonga.miuix.kmp.material.GlassColorLayer
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassMaterial
+import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.material.withTilt
 
@@ -215,11 +217,14 @@ private fun glassBlendOf(mode: BlurBlendMode): GlassColorBlendMode = when (mode)
     else -> GlassColorBlendMode.SrcOver
 }
 
-/** 主题驱动的玻璃材质：采样半径取纹理组 Blur Radius，色层由纹理组 Blend Mode 令牌翻译（[BlurBlendMode] 与 [GlassColorBlendMode] 九值同名，LinearLight/Lab 降级）。令牌为空时退化为单层透明。 */
+/** 暗色档令牌在玻璃体上的强度系数：暗色列是为「亮壁纸渐进压暗带」调的大强度混合层（如 Info Regular 的 PlusDarker 近黑层单次可减 ~0.65），直接叠在折射体上会把整面压死成纯黑；折射体采样的是已压暗的暗背景，只需保留低强度的暗色语言。 */
+private const val DARK_GLASS_TOKEN_SCALE = 0.28f
+
+/** 主题驱动的玻璃材质：采样半径取纹理组 Blur Radius，色层由纹理组 Blend Mode 令牌翻译（[BlurBlendMode] 与 [GlassColorBlendMode] 九值同名，LinearLight/Lab 降级）；暗色档令牌按 [DARK_GLASS_TOKEN_SCALE] 衰减 alpha。令牌为空时退化为单层透明。 */
 @Composable
 fun themeGlassMaterial(dark: Boolean): GlassMaterial {
     val style = LocalBlurTheme.current.texture
-    val layers = blurBlendToken(style.blendMode, dark, foreground = false).map { GlassColorLayer(it.color, glassBlendOf(it.mode)) }
+    val layers = blurBlendToken(style.blendMode, dark, foreground = false).map { GlassColorLayer(if (dark) it.color.copy(alpha = it.color.alpha * DARK_GLASS_TOKEN_SCALE) else it.color, glassBlendOf(it.mode)) }
     val first = layers.firstOrNull() ?: GlassColorLayer(Color.Transparent, GlassColorBlendMode.SrcOver)
     return GlassMaterial(
         blurRadius = style.blurRadius.dp,
@@ -234,4 +239,30 @@ fun themeGlassMaterial(dark: Boolean): GlassMaterial {
 fun themePopupVisuals(): GlassPopupVisuals {
     val dark = isDarkTheme()
     return GlassPopupDefaults.visuals(stroke = themeEdgeStroke(dark), material = themeGlassMaterial(dark))
+}
+
+/**
+ * 主题驱动的玻璃样式（单源）：以库明暗自适应默认样式为底，纹理组的饱和度/亮度接管材质调色，对比度映射为亮度曲线（过 0.5 中点的斜率 k，k=1 为恒等）；边缘折射/反光 液态观感加硬（见 [glassStyleOf]）。
+ * 折射着色器随 [top.yukonga.miuix.kmp.glass.glass]（shading=true）生效，本样式决定折射后的调色。
+ */
+@Composable
+fun themeGlassStyle(dark: Boolean): GlassStyle {
+    val texture = LocalBlurTheme.current.texture
+    return remember(texture, dark) { glassStyleOf(texture, dark) }
+}
+
+private fun glassStyleOf(texture: BlurThemeSettings.TextureBlurStyle, dark: Boolean): GlassStyle {
+    val base = GlassDefaults.style(dark)
+    val contrast = texture.contrast
+    return base.copy(
+        blend = base.blend.copy(curveA = 0f, curveB = 0f, curveC = contrast, curveD = 0.5f * (1f - contrast), amount = 1f, saturation = texture.saturation, brightness = texture.brightness),
+        // 库预设把折射体朝固色（明=白）拉 tintStrength/colorMix 为低对比壁纸保文字用，会在整面叠一层奶白罩、盖掉壁纸与折射弯折；tintStrength 归零、colorMix 留 0.06 微量成品色混回，余下底部微光与内缘 rim/折射光，玻璃面透出壁纸。
+        inner = base.inner.copy(tintStrength = 0f, colorMix = 0.06f),
+        // 广域采样色经 ratio 乘法参与体色：饱和度/亮度跟随纹理组，否则预设的灰度采样会把整面拉灰。
+        background = base.background.copy(saturation = texture.saturation, brightness = texture.brightness),
+        // 折射带宽 60（≈20dp 带宽）、厚度 96（≈32dp 位移）、IOR 3.5 强弯折，轮廓反光提亮；色散（chromaticAberration）在 GlassStyle 无对应字段，未移植。
+        edge = base.edge.copy(width = 60f, thickness = 96f),
+        reflect = base.reflect.copy(lighten = 1.2f, strength = 1.0f),
+        refract = base.refract.copy(ior = 3.5f),
+    )
 }

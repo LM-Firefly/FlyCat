@@ -178,6 +178,8 @@ public data class FlyStrings_AppSettings_Interface(
     public val AppBackgroundOff: String,
     public val AppBackgroundDynamic: String,
     public val AppBackgroundWallpaper: String,
+    public val AppBackgroundSystemWallpaper: String,
+    public val AppBackgroundSystemWallpaperDenied: String,
     public val BlurEffects: FlyStrings_AppSettings_BlurEffects,
 )
 

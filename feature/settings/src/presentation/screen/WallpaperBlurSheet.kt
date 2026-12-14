@@ -21,7 +21,13 @@
 
 package com.github.lmfirefly.flycat.feature.settings.presentation.screen
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,11 +73,13 @@ import com.github.lmfirefly.flycat.presentation.theme.noiseText
 import com.github.lmfirefly.flycat.presentation.theme.parseBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.serializeBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.sliderText
+import com.github.lmfirefly.flycat.presentation.util.showToastDialog
 
 /**
- * 「应用背景」弹窗（原独立设置页）：背景模式（关闭／OS2、OS3 动态渐变／壁纸图片）与壁纸来源，
+ * 「应用背景」弹窗（原独立设置页）：背景模式（关闭／OS2、OS3 动态渐变／自定义图片／系统壁纸）与图片来源，
  * 以及作用于全部全局背景的渐进模糊（原主题页 Progressive Blur 组）：方向／混色／半径／噪点／梯度起讫与曲率
  * （见 AppBackgroundProvider）。弹窗在应用设置上方打开，页面背景即实时预览，故不单列预览区。
+ * 「系统壁纸」读取需要「所有文件访问」（或旧式外部存储＋图片读取）权限：首次选择时跳系统授权页，返回后按真实授权状态应用。
  */
 @Composable
 fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigator) {
@@ -85,6 +93,13 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
     val context = LocalContext.current
     var showUrlInputDialog by remember { mutableStateOf(false) }
     var urlInput by remember { mutableStateOf("") }
+    val systemWallpaperAccessLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (hasSystemWallpaperAccess(context)) {
+            viewModel.onAppBackgroundStyleChange(AppBackgroundStyle.SystemWallpaper)
+        } else {
+            showToastDialog(FlyTxt.AppSettings.Interface.AppBackgroundSystemWallpaperDenied)
+        }
+    }
     val wallpaperPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
         uri -> uri ?: return@rememberLauncherForActivityResult
             val _ = runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -109,9 +124,17 @@ fun WallpaperBlurSheet(show: Boolean, onDismiss: () -> Unit, navigator: Navigato
                     GlassDropdownOption(value = 1, label = "OS2 ${FlyTxt.AppSettings.Interface.AppBackgroundDynamic}"),
                     GlassDropdownOption(value = 2, label = "OS3 ${FlyTxt.AppSettings.Interface.AppBackgroundDynamic}"),
                     GlassDropdownOption(value = 3, label = FlyTxt.AppSettings.Interface.AppBackgroundWallpaper),
+                    GlassDropdownOption(value = 4, label = FlyTxt.AppSettings.Interface.AppBackgroundSystemWallpaper),
                 ),
                 selected = AppBackgroundStyle.entries.indexOf(appBackgroundStyle),
-                onSelected = { viewModel.onAppBackgroundStyleChange(AppBackgroundStyle.entries[it]) },
+                onSelected = { index ->
+                    val next = AppBackgroundStyle.entries[index]
+                    if (next != AppBackgroundStyle.SystemWallpaper || hasSystemWallpaperAccess(context)) {
+                        viewModel.onAppBackgroundStyleChange(next)
+                    } else {
+                        systemWallpaperAccessLauncher.launch(allFilesAccessSettingsIntent(context))
+                    }
+                },
             )
             AnimatedVisibility(visible = appBackgroundStyle == AppBackgroundStyle.Wallpaper) {
                 Column {
@@ -214,3 +237,9 @@ private fun RemoteWallpaperUrlDialog(show: Boolean, initialUrl: String, onDismis
         scrollable = false,
     ) { GlassTextField(state = urlState, label = "https://example.com/image.jpg", useLabelAsPlaceholder = true, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth()) }
 }
+
+/** 读取系统壁纸的权限门槛（API 37 实测）：「所有文件访问」单独即可，或旧式外部存储 ＋ 图片读取同时具备。 */
+private fun hasSystemWallpaperAccess(context: Context): Boolean = Environment.isExternalStorageManager() ||
+    (context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED && context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED)
+
+private fun allFilesAccessSettingsIntent(context: Context): Intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))

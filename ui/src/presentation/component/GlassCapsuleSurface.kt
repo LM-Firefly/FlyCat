@@ -30,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.isDarkTheme
+import com.github.lmfirefly.flycat.presentation.theme.themeGlassStyle
 import com.kyant.shapes.Capsule
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
@@ -37,7 +39,6 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
-import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
@@ -64,11 +65,11 @@ fun GlassCapsuleSurface(cornerRadius: Dp, modifier: Modifier = Modifier, fallbac
                     Modifier.glassPanel(
                         backdrop = sampleBackdrop,
                         shape = glassShape,
-                        style = GlassDefaults.Style,
+                        style = themeGlassStyle(isDarkTheme()),
                         material = GlassTopAppBarDefaults.buttonMaterial(),
                         stroke = GlassTopAppBarDefaults.buttonStroke(),
                         shadow = null,
-                        shading = false,
+                        shading = true,
                         fallback = Modifier.background(fallbackColor),
                     )
                 } else { Modifier.background(fallbackColor, capsuleShape).edgeStroke(shape = capsuleShape, stroke = GlassTopAppBarDefaults.buttonStroke()) },
