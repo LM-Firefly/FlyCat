@@ -69,13 +69,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.isDarkTheme
+import com.github.lmfirefly.flycat.presentation.theme.themeGlassStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRowDefaults
 import top.yukonga.miuix.kmp.glass.glass
-import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
@@ -147,7 +148,7 @@ private fun ContinuousSegmentedTabRow(tabs: List<String>, selectedTabIndex: Int,
     Box(
         modifier = modifier.fillMaxWidth().height(tabHeight).clip(shape).then(
             if (style.surfaceAlpha > 0f && isRuntimeShaderSupported()) {
-                Modifier.glass(backdrop = style.backdrop, shape = shape, style = GlassDefaults.Style, material = GlassSegmentedTabRowDefaults.material(), stroke = GlassSegmentedTabRowDefaults.stroke(), shading = false)
+                Modifier.glass(backdrop = style.backdrop, shape = shape, style = themeGlassStyle(isDarkTheme()), material = GlassSegmentedTabRowDefaults.material(), stroke = GlassSegmentedTabRowDefaults.stroke(), shading = true)
             } else { Modifier.background(style.trackColor) },
         ).padding(GlassSegmentedTabRowDefaults.TrackPadding),
     ) {
@@ -195,10 +196,10 @@ fun ScrollableSegmentedTabRow(tabs: List<String>, selectedTabIndex: Int, onTabSe
                 Modifier.glass(
                     backdrop = style.backdrop,
                     shape = shape,
-                    style = GlassDefaults.Style,
+                    style = themeGlassStyle(isDarkTheme()),
                     material = GlassSegmentedTabRowDefaults.material(),
                     stroke = GlassSegmentedTabRowDefaults.stroke(),
-                    shading = false,
+                    shading = true,
                 )
             } else { Modifier.background(style.trackColor) }
         ).padding(GlassSegmentedTabRowDefaults.TrackPadding),

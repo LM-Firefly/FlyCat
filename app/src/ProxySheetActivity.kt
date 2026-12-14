@@ -51,6 +51,8 @@ import com.github.lmfirefly.flycat.presentation.component.background.LocalAppBac
 import com.github.lmfirefly.flycat.presentation.theme.FlyTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.LocalWallpaperLuminance
+import com.github.lmfirefly.flycat.presentation.theme.ProvideGlassAdaptiveTheme
 import com.github.lmfirefly.flycat.presentation.theme.ProvideAndroidPlatformTheme
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
 import com.github.lmfirefly.flycat.presentation.theme.parseBlurTheme
@@ -87,33 +89,40 @@ class ProxySheetActivity : ComponentActivity() {
                     var sheetTopPx by remember { mutableStateOf<Float?>(null) }
                     var rootHeightPx by remember { mutableStateOf(0) }
                     val glassBackdrop = if (appBackground.enabled && shaderSupported) wallpaperBackdrop else null
-                    CompositionLocalProvider(LocalAppBackground provides appBackground, LocalGlassBackdrop provides glassBackdrop, LocalBlurTheme provides parseBlurTheme(blurThemeJson)) {
-                        Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootHeightPx = it.size.height }) {
-                            if (appBackground.enabled && shaderSupported) {
-                                // 壁纸衬层只录制、不上屏（单层视觉）：弹窗玻璃的模糊采样本身已是不透明的壁纸影像，可视衬层只会与玻璃叠成双重背景，且甩动时衬层的圆角裁剪滞后于弹窗会拖出悬空磨砂带。
-                                // 采样几何仍按弹窗遮挡区域裁剪对齐（顶边与实测弹窗顶边一致），弹窗外零像素继续透出桌面。
-                                // 几何状态只在测量期读取（触发重测量而非重组）：转场时弹窗高度逐帧变化，若读在组合期会引发重组风暴拖垮帧时钟（按钮切换迟滞/叠影）。
-                                Box(
-                                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(0f).clip(RoundedCornerShape(topStart = UiDp.dp18, topEnd = UiDp.dp18)).layout { measurable, constraints ->
-                                        val sheetTop = sheetTopPx
-                                        val boxHeight = if (sheetTop != null && rootHeightPx > sheetTop) (rootHeightPx - sheetTop).roundToInt() else 0
-                                        // 壁纸按整窗几何测量（窗高）后整体上移到窗顶：裁剪框随弹窗高度变化仍保持同一裁切，采样配色不漂移。
-                                        val placeable = measurable.measure(constraints.copy(minHeight = rootHeightPx, maxHeight = rootHeightPx))
-                                        layout(placeable.width, boxHeight) {
-                                            placeable.placeRelative(0, boxHeight - placeable.height)
-                                        }
-                                    }.layerBackdrop(wallpaperBackdrop),
-                                ) { appBackground.render(Modifier.fillMaxSize()) }
-                            }
-                            // 透明无内嵌 Scaffold：登记式弹层（OverlayBottomSheet）与玻璃弹窗都由 Scaffold 的弹窗宿主渲染——本 Activity 此前没有 Scaffold，排序弹窗登记后无人渲染（点击无反应）。
-                            Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
-                                ProxySheetContent(
-                                    onDismiss = {
-                                        finish()
-                                        if (android.os.Build.VERSION.SDK_INT >= 34) { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0) } else { @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
-                                    },
-                                    onSheetTopPositioned = { sheetTopPx = it },
-                                )
+                    CompositionLocalProvider(
+                        LocalAppBackground provides appBackground,
+                        LocalGlassBackdrop provides glassBackdrop,
+                        LocalWallpaperLuminance provides appBackground.wallpaperLuminance.value,
+                        LocalBlurTheme provides parseBlurTheme(blurThemeJson),
+                    ) {
+                        ProvideGlassAdaptiveTheme {
+                            Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootHeightPx = it.size.height }) {
+                                if (appBackground.enabled && shaderSupported) {
+                                    // 壁纸衬层只录制、不上屏（单层视觉）：弹窗玻璃的模糊采样本身已是不透明的壁纸影像，可视衬层只会与玻璃叠成双重背景，且甩动时衬层的圆角裁剪滞后于弹窗会拖出悬空磨砂带。
+                                    // 采样几何仍按弹窗遮挡区域裁剪对齐（顶边与实测弹窗顶边一致），弹窗外零像素继续透出桌面。
+                                    // 几何状态只在测量期读取（触发重测量而非重组）：转场时弹窗高度逐帧变化，若读在组合期会引发重组风暴拖垮帧时钟（按钮切换迟滞/叠影）。
+                                    Box(
+                                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().alpha(0f).clip(RoundedCornerShape(topStart = UiDp.dp18, topEnd = UiDp.dp18)).layout { measurable, constraints ->
+                                            val sheetTop = sheetTopPx
+                                            val boxHeight = if (sheetTop != null && rootHeightPx > sheetTop) (rootHeightPx - sheetTop).roundToInt() else 0
+                                            // 壁纸按整窗几何测量（窗高）后整体上移到窗顶：裁剪框随弹窗高度变化仍保持同一裁切，采样配色不漂移。
+                                            val placeable = measurable.measure(constraints.copy(minHeight = rootHeightPx, maxHeight = rootHeightPx))
+                                            layout(placeable.width, boxHeight) {
+                                                placeable.placeRelative(0, boxHeight - placeable.height)
+                                            }
+                                        }.layerBackdrop(wallpaperBackdrop),
+                                    ) { appBackground.render(Modifier.fillMaxSize()) }
+                                }
+                                // 透明无内嵌 Scaffold：登记式弹层（OverlayBottomSheet）与玻璃弹窗都由 Scaffold 的弹窗宿主渲染——本 Activity 此前没有 Scaffold，排序弹窗登记后无人渲染（点击无反应）。
+                                Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
+                                    ProxySheetContent(
+                                        onDismiss = {
+                                            finish()
+                                            if (android.os.Build.VERSION.SDK_INT >= 34) { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0) } else { @Suppress("DEPRECATION") overridePendingTransition(0, 0) }
+                                        },
+                                        onSheetTopPositioned = { sheetTopPx = it },
+                                    )
+                                }
                             }
                         }
                     }

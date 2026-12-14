@@ -276,7 +276,7 @@ private fun ProxySheetContentInner(onDismiss: () -> Unit, proxyViewModel: ProxyV
             insideMargin = DpSize(UiDp.dp16, UiDp.dp16),
             enableNestedScroll = false,
             renderInRootScaffold = false,
-            // 面板采用玻璃卡片同配方（glassCardMaterial）：与代理页策略组/节点卡片一致的磨砂玻璃观感。
+            // 面板沿用纹理组材质（glassCardMaterial ≙ themeGlassMaterial：混色令牌 + 采样半径），与卡片材质同源；弹层走库组件材质通道，不套 themeGlassStyle 的亮度/对比度/饱和度调色。
             material = glassCardMaterial(),
         ) {
             // 即时切换（不走 AnimatedContent）：过渡帧会同时组合新旧两棵卡片树，软渲染下整帧重录制可达数百毫秒，表现为"第一次点击不生效"。

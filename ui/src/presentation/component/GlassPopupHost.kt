@@ -21,15 +21,16 @@
 
 package com.github.lmfirefly.flycat.presentation.component
 
-import android.provider.Settings
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -44,17 +45,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.LocalPairedColorSchemes
+import com.github.lmfirefly.flycat.presentation.theme.LocalWallpaperLuminance
+import com.github.lmfirefly.flycat.presentation.theme.ProvideGlassAdaptiveTheme
+import com.github.lmfirefly.flycat.presentation.theme.glassOnColors
 import com.github.lmfirefly.flycat.presentation.theme.glassPopupBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.themePopupVisuals
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -63,7 +70,6 @@ import top.yukonga.miuix.kmp.glass.GlassPopupVisuals
 import top.yukonga.miuix.kmp.glass.GlassSecondaryPopup
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.layout.CascadingPopupDefaults
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
 
 /** 固定玻璃菜单共享的面板尺寸 */
@@ -71,13 +77,6 @@ val GlassPopupMenuSizing: GlassPopupSizing = GlassPopupSizing(
     minWidth = 188.dp,
     maxWidth = 188.dp,
 )
-
-/**
- * GlassTransformPopup 收起动画的落定时长上限（transformCenter 收起弹簧 response 0.4s / damping 0.8，带 visibilityThreshold 尾段约 0.7s）。
- * 必须等动画落定再卸载：早卸载会以动画中值触发锚点 close-rebound，表现为面板骤然消失、按钮放大成圆形弹回的跳变。
- * 弹簧时长受系统动画缩放（开发者选项 animator_duration_scale）等比影响，延时要同步乘缩放系数，否则缩放拉长动画时会在中途硬切。
- */
-private const val TransformDismissDelayMs: Long = 1200L
 
 /**
  * 托管一个锚定的玻璃弹出层，并在其折叠动画完成前保持挂载。
@@ -103,69 +102,72 @@ fun GlassPopupHost(
     val currentShow by rememberUpdatedState(show)
     val currentOnDismissFinished by rememberUpdatedState(onDismissFinished)
     val density = LocalDensity.current
-    val context = LocalContext.current
+    // PopupLayout 把 content 挂到 MainActivity 根 Scaffold 的 PopupEntry 组合，位于导航根的
+    // 壁纸 Local / ProvideGlassAdaptiveTheme 之外；在调用点捕获并写回，菜单字色才能随玻璃明暗翻转。
+    val callSiteGlassBackdrop = LocalGlassBackdrop.current
+    val callSiteWallpaperLuminance = LocalWallpaperLuminance.current
+    val callSitePairedSchemes = LocalPairedColorSchemes.current
     val popupVisible = remember { mutableStateOf(false) }
     var menuWidth by remember { mutableStateOf(0.dp) }
     LaunchedEffect(show) { if (show) popupVisible.value = true }
-    PopupLayout(
-        visible = popupVisible,
-        enterTransition = EnterTransition.None,
-        exitTransition = ExitTransition.None,
-        enableWindowDim = false,
-        enableBackHandler = dismissOnBack,
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            // 先以面板关闭状态进行布局，这样开场的变换动画才能真正生效。
-            var expanded by remember { mutableStateOf(false) }
-            LaunchedEffect(show) { expanded = show }
-            // 官方 GlassTransformPopup 无 onDismissFinished；收起动画（transformCenter 收起弹簧 response 0.4s）后再卸载弹出层并回调，近似 fork 版的「收起完成」语义。
-            LaunchedEffect(expanded) {
-                if (!expanded) {
-                    // 弹簧时长随系统动画缩放等比变化，延时需同步乘缩放系数（scale=0 时动画瞬时完成，保留最短 100ms 兜底）。
-                    val motionScale = Settings.Global.getFloat(
-                        context.contentResolver,
-                        Settings.Global.ANIMATOR_DURATION_SCALE,
-                        1f,
-                    )
-                    delay((TransformDismissDelayMs * motionScale).toLong().coerceAtLeast(100L))
-                    if (!currentShow) {
-                        popupVisible.value = false
-                        currentOnDismissFinished()
+    PopupLayout(visible = popupVisible, enterTransition = EnterTransition.None, exitTransition = ExitTransition.None, enableWindowDim = false, enableBackHandler = dismissOnBack) {
+        CompositionLocalProvider(
+            LocalGlassBackdrop provides callSiteGlassBackdrop,
+            LocalWallpaperLuminance provides callSiteWallpaperLuminance,
+            LocalPairedColorSchemes provides callSitePairedSchemes,
+        ) {
+            ProvideGlassAdaptiveTheme {
+                Box(Modifier.fillMaxSize()) {
+                    // 先以面板关闭状态进行布局，这样开场的变换动画才能真正生效。
+                    var expanded by remember { mutableStateOf(false) }
+                    LaunchedEffect(show) { expanded = show }
+                    // 官方 GlassTransformPopup 无 onDismissFinished；镜像收起弹簧、等动画真正落定再卸载弹出层并回调，近似 fork 版的「收起完成」语义。
+                    // 卸载时机就是 PopupLayout 隐形触控屏障的松手时机：过晚会留下「收起动画结束后点击仍被吞」的空窗，过早则以动画中值触发锚点 close-rebound（面板骤失、按钮弹圆跳变）。
+                    LaunchedEffect(expanded) {
+                        if (!expanded) {
+                            // 与库 transition 同规格、同帧时钟镜像 transformBounds/transformCenter 收起弹簧（落定判定同为 spec 的 visibilityThreshold 尾段），落定即卸载；镜像与库动画逐帧同幅推进，无论系统动画缩放取何值都一致，无需读 animator_duration_scale。
+                            val boundsAnim = Animatable(1f)
+                            val centerAnim = Animatable(1f)
+                            coroutineScope {
+                                launch { boundsAnim.animateTo(0f, GlassMotion.transformBounds(false)) }
+                                centerAnim.animateTo(0f, GlassMotion.transformCenter(false))
+                            }
+                            if (!currentShow) {
+                                popupVisible.value = false
+                                currentOnDismissFinished()
+                            }
+                        }
+                    }
+                    GlassTransformPopup(
+                        show = expanded,
+                        onDismissRequest = {
+                            submenu?.close()
+                            onDismissRequest()
+                        },
+                        anchor = anchor,
+                        backdrop = backdrop,
+                        anchorContent = anchorContent,
+                        anchorAlpha = 0f,
+                        sizing = sizing,
+                        visuals = visuals,
+                        stacked = submenu?.open == true,
+                        // 库默认在级联子页展开时给父面板盖 40% 白/黑遮罩（GlassPopupDefaults.maskColor），会把玻璃父面板洗成奶白；层级关系已由缩放与次级面板的覆盖表达，去掉这层遮罩。
+                        maskColor = Color.Transparent,
+                        onMeasured = { size -> menuWidth = with(density) { size.width.toDp() } },
+                    ) { content() }
+                    if (submenu != null) {
+                        GlassSecondaryPopup(
+                            show = expanded && submenu.open,
+                            onDismissRequest = submenu::close,
+                            anchorBounds = submenu.bounds,
+                            backdrop = backdrop,
+                            materialAnchor = anchor,
+                            sizing = GlassPopupMenuSizing.fixedWidth(menuWidth),
+                            visuals = visuals,
+                            content = submenuContent,
+                        )
                     }
                 }
-            }
-            GlassTransformPopup(
-                show = expanded,
-                onDismissRequest = {
-                    submenu?.close()
-                    onDismissRequest()
-                },
-                anchor = anchor,
-                backdrop = backdrop,
-                anchorContent = anchorContent,
-                anchorAlpha = 0f,
-                sizing = sizing,
-                visuals = visuals,
-                stacked = submenu?.open == true,
-                // 库默认在级联子页展开时给父面板盖 40% 白/黑遮罩（GlassPopupDefaults.maskColor），会把玻璃父面板洗成奶白；层级关系已由缩放与次级面板的覆盖表达，去掉这层遮罩。
-                maskColor = Color.Transparent,
-                onMeasured = { size ->
-                    menuWidth = with(density) { size.width.toDp() }
-                },
-            ) {
-                content()
-            }
-            if (submenu != null) {
-                GlassSecondaryPopup(
-                    show = expanded && submenu.open,
-                    onDismissRequest = submenu::close,
-                    anchorBounds = submenu.bounds,
-                    backdrop = backdrop,
-                    materialAnchor = anchor,
-                    sizing = GlassPopupMenuSizing.fixedWidth(menuWidth),
-                    visuals = visuals,
-                    content = submenuContent,
-                )
             }
         }
     }
@@ -212,7 +214,7 @@ fun GlassMenuItem(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     selected: Boolean = false,
-    contentColor: Color = MiuixTheme.colorScheme.onSurfaceContainer,
+    contentColor: Color = glassOnColors().onSurfaceContainer,
     showArrow: Boolean = false,
     arrowRotation: () -> Float = { 0f },
 ) {
@@ -231,15 +233,7 @@ fun GlassMenuItem(
 
 /** 打开级联页面的一行：[open] 为 true 时箭头旋转，并把本行的静止边界传给 [onOpen]，让页面从该行展开。 */
 @Composable
-fun GlassPopupSubmenuItem(
-    text: String,
-    anchor: GlassPopupAnchor,
-    open: Boolean,
-    onOpen: (Rect) -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    enabled: Boolean = true,
-) {
+fun GlassPopupSubmenuItem(text: String, anchor: GlassPopupAnchor, open: Boolean, onOpen: (Rect) -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) {
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
     GlassMenuItem(
         text = text,
@@ -254,21 +248,8 @@ fun GlassPopupSubmenuItem(
 
 /** 标识级联页面的行，绘制在页面自身各行的上方；它会返回到菜单。*/
 @Composable
-fun GlassSubmenuPageHeader(
-    state: GlassSubmenuState,
-    text: String,
-    anchor: GlassPopupAnchor,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-) {
-    GlassMenuItem(
-        text = text,
-        icon = icon,
-        modifier = modifier,
-        showArrow = true,
-        arrowRotation = submenuArrow(anchor, state.open),
-        onClick = state::close,
-    )
+fun GlassSubmenuPageHeader(state: GlassSubmenuState, text: String, anchor: GlassPopupAnchor, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    GlassMenuItem(text = text, icon = icon, modifier = modifier, showArrow = true, arrowRotation = submenuArrow(anchor, state.open), onClick = state::close)
     // 每个页面都将其命名行与其数据行分开；在此处绘制它，可以避免每个调用点都必须记住需要单独画一条分隔线。
     GlassMenuDivider()
 }
@@ -292,10 +273,7 @@ private fun rememberSubmenuArrowRotation(open: Boolean): State<Float> = animateF
 @Composable
 fun GlassMenuDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(
-            horizontal = GlassPopupDefaults.DividerPaddingHorizontal,
-            vertical = GlassPopupDefaults.DividerPaddingVertical,
-        ),
+        modifier = Modifier.padding(horizontal = GlassPopupDefaults.DividerPaddingHorizontal, vertical = GlassPopupDefaults.DividerPaddingVertical),
         thickness = GlassPopupDefaults.DividerThickness,
     )
 }
