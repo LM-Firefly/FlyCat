@@ -28,6 +28,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.LocalPairedColorSchemes
+import com.github.lmfirefly.flycat.presentation.theme.LocalWallpaperLuminance
+import com.github.lmfirefly.flycat.presentation.theme.ProvideGlassAdaptiveTheme
 import com.github.lmfirefly.flycat.presentation.theme.themeCardCornerRadius
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -52,7 +55,10 @@ fun AppDialog(
     renderInRootScaffold: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    // 对话框经根 Scaffold 的 DialogEntry 组合，可能落在导航根自适应主题之外；调用点捕获后写回 content。
     val pageWallpaperBackdrop = LocalGlassBackdrop.current
+    val pageWallpaperLuminance = LocalWallpaperLuminance.current
+    val pagePairedSchemes = LocalPairedColorSchemes.current
     GlassDialog(
         onDismissRequest = onDismissRequest,
         show = show,
@@ -75,8 +81,14 @@ fun AppDialog(
         onDismissFinished = onDismissFinished,
         content = {
             // 内容玻璃采样页面壁纸层（跨层安全，卡片同款）；不采样自身内容层（HyperOS 自采样递归崩）。
-            CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) {
-                content()
+            CompositionLocalProvider(
+                LocalGlassBackdrop provides pageWallpaperBackdrop,
+                LocalWallpaperLuminance provides pageWallpaperLuminance,
+                LocalPairedColorSchemes provides pagePairedSchemes,
+            ) {
+                ProvideGlassAdaptiveTheme {
+                    content()
+                }
             }
         },
     )

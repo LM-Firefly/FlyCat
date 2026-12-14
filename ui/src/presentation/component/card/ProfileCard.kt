@@ -25,7 +25,6 @@ import android.annotation.SuppressLint
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,6 +53,8 @@ import com.github.lmfirefly.flycat.presentation.icon.flycat.Delete
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Edit
 import com.github.lmfirefly.flycat.presentation.icon.flycat.Share
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
+import com.github.lmfirefly.flycat.presentation.theme.glassOnColors
+import com.github.lmfirefly.flycat.presentation.theme.glassSurfaceIsDark
 import com.github.lmfirefly.flycat.presentation.util.enabled
 import com.github.lmfirefly.flycat.presentation.util.getDisplayProvider
 import com.github.lmfirefly.flycat.presentation.util.getInfoText
@@ -83,12 +84,13 @@ fun ProfileCard(
     val opacity = AppTheme.opacity
     val componentSizes = AppTheme.sizes
 
+    // 卡面是采样壁纸的玻璃：文字/图标 on-color 按渲染明暗整套亮/暗翻转，不再绑当前主题档。
+    val onColors = glassOnColors()
+    val isDark = glassSurfaceIsDark()
     val colorScheme = MiuixTheme.colorScheme
-
-    val isDark = isSystemInDarkTheme()
     val secondaryContainer = colorScheme.secondaryContainer.copy(alpha = opacity.strong)
     val actionIconTint = remember(isDark, opacity) {
-        colorScheme.onSurface.copy(
+        onColors.onSurface.copy(
             alpha = if (isDark) opacity.subtleText else opacity.prominentText
         )
     }
@@ -112,7 +114,7 @@ fun ProfileCard(
                     text = profile.name,
                     fontSize = 17.sp,
                     fontWeight = FontWeight(550),
-                    color = colorScheme.onSurface,
+                    color = onColors.onSurface,
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(),
                 )
@@ -122,7 +124,7 @@ fun ProfileCard(
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = spacing.space2),
                     fontWeight = FontWeight(550),
-                    color = colorScheme.onSurfaceVariantSummary,
+                    color = onColors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -155,7 +157,7 @@ fun ProfileCard(
                             Text(
                                 text = expireText,
                                 fontSize = 14.sp,
-                                color = colorScheme.onSurfaceVariantSummary,
+                                color = onColors.onSurfaceVariantSummary,
                                 lineHeight = 20.sp,
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 1,
@@ -166,7 +168,7 @@ fun ProfileCard(
                                 Text(
                                     text = timeText,
                                     fontSize = 12.sp,
-                                    color = colorScheme.onTertiaryContainer.copy(alpha = opacity.strong),
+                                    color = onColors.onTertiaryContainer.copy(alpha = opacity.strong),
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     modifier = Modifier.padding(end = componentSizes.profileMetaTrailingInset),
@@ -179,7 +181,7 @@ fun ProfileCard(
                         Text(
                             text = line,
                             fontSize = 14.sp,
-                            color = colorScheme.onSurfaceVariantSummary,
+                            color = onColors.onSurfaceVariantSummary,
                             lineHeight = 20.sp,
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 1,
@@ -192,7 +194,7 @@ fun ProfileCard(
         HorizontalDivider(
             modifier = Modifier.padding(vertical = spacing.space12),
             thickness = componentSizes.thinDividerThickness,
-            color = colorScheme.outline.copy(alpha = opacity.medium),
+            color = onColors.outline.copy(alpha = opacity.medium),
         )
 
         Row(verticalAlignment = Alignment.CenterVertically) {
