@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.lmfirefly.flycat.core.kernel.KernelManager
+import com.github.lmfirefly.flycat.core.BuildConfigHolder
 import com.github.lmfirefly.flycat.core.model.AccessControlMode
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
@@ -270,7 +271,7 @@ private fun NetworkKernelSection(viewModel: NetworkSettingsViewModel) {
     Card {
         // 下拉仅展示已安装的内核（避免 index 中新 ID 和 marker 文件中旧 ID 同时出现）
         val installedIds = installedCommits.keys.sorted()
-        val allKernelIds = listOf(KernelManager.BUNDLED_ALPHA_ID) + installedIds
+        val allKernelIds = listOf(KernelManager.BUNDLED_CORE_ID) + installedIds
         val activeIndex = allKernelIds.indexOf(activeKernelId).coerceAtLeast(0)
         GlassDropdownPreference(
             title = FlyTxt.NetworkSettings.Kernel.ActiveTitle,
@@ -373,14 +374,19 @@ private fun NetworkKernelSection(viewModel: NetworkSettingsViewModel) {
 
 private fun kernelLabel(id: String, commit: String? = null): String {
     val name = when (id) {
-        KernelManager.BUNDLED_ALPHA_ID -> FlyTxt.NetworkSettings.Kernel.BundledAlpha
+        KernelManager.BUNDLED_CORE_ID -> if (BuildConfigHolder.bundledKernelKind == KernelManager.KIND_CONCORD) {
+            FlyTxt.NetworkSettings.Kernel.BundledConcord
+        } else {
+            FlyTxt.NetworkSettings.Kernel.BundledAlpha
+        }
         "alpha" -> "Alpha"
         "meta" -> "Meta"
         "smart" -> "Smart"
         "ebpf" -> "eBPF"
+        "concord" -> "Concord"
         else -> id
     }
-    return if (id == KernelManager.BUNDLED_ALPHA_ID || commit.isNullOrBlank()) {
+    return if (id == KernelManager.BUNDLED_CORE_ID || commit.isNullOrBlank()) {
         name
     } else {
         "$name-${commit.take(6)}"

@@ -95,7 +95,7 @@ project uses no git submodules — fetch the kernel and generate assets first.
 
 1. Toolchain: **OpenJDK 26**, Android SDK 37 (compileSdk 37, **minSdk 33**, build-tools 37.0.0),
    **NDK (Android Native Development Kit) 30.0.16248370**, CMake 3.22.1, Go 1.27 (MetaCubeX build),
-   **Rust nightly** + `rust-src` + `cargo-ndk`. Gradle provisions the JDK (Java Development Kit) via
+   **Rust 1.100.0** + `cargo-ndk`. Gradle provisions the JDK (Java Development Kit) via
    the foojay toolchain resolver.
 2. `local.properties`: `sdk.dir=...` (and `ndk.dir=...` if needed).
 3. Fetch kernel: `./scripts/sync-kernel.sh <alpha|meta|smart>` — clones mihomo into
@@ -198,6 +198,10 @@ CI runs **both** MMKV lines). UI 改动自测走模拟器：
 - **Windows 宿主 PowerShell**：给 `adb shell` 的参数用单引号包整段（`adb shell 'run-as pkg …'`），
   双引号会被宿主吞掉；含中文/引号的 Python 不要内联，写成脚本文件再执行；ffmpeg `-vf` 表达式内
   逗号需 `\,` 转义。
+- **Windows 上的原生命令验证放到 WSL 里跑**：本机 rustup/链接器环境不可靠（MSVC `link.exe` 缺失、
+  rustup 工具链错乱等），Rust/原生相关的验证统一在 WSL（Arch-Linux，仓库在 `/mnt/d/...`）执行，
+  例如 `wsl bash -lc 'cd /mnt/d/firefly/…/FlyCat/lib/native/rust && cargo check'`；
+  不要把 Windows 宿主上的工具链报错当成代码问题。
 - **`.mimocode/ARCHITECTURE.md` 有陈旧点**（写作时为 0.5.8）：其中「最低 API 26」是错的，以
   `gradle.properties` 的 `android.minSdk=33` 为准。其余分层/DI/导航描述仍可参考。
 

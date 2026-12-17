@@ -708,6 +708,9 @@ public object FlyTxt {
             public val UpdateChannelSmart: String get() = FlyLocaleManager.activeStrings.AppSettings.Network.UpdateChannelSmart
             @androidx.compose.runtime.Composable
             public fun UpdateChannelSmart(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.AppSettings.Network.UpdateChannelSmart else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.AppSettings.Network.UpdateChannelSmart, *args)
+            public val UpdateChannelConcord: String get() = FlyLocaleManager.activeStrings.AppSettings.Network.UpdateChannelConcord
+            @androidx.compose.runtime.Composable
+            public fun UpdateChannelConcord(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.AppSettings.Network.UpdateChannelConcord else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.AppSettings.Network.UpdateChannelConcord, *args)
             public val AutoCheckAppUpdateTitle: String get() = FlyLocaleManager.activeStrings.AppSettings.Network.AutoCheckAppUpdateTitle
             @androidx.compose.runtime.Composable
             public fun AutoCheckAppUpdateTitle(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.AppSettings.Network.AutoCheckAppUpdateTitle else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.AppSettings.Network.AutoCheckAppUpdateTitle, *args)
@@ -2091,6 +2094,9 @@ public object FlyTxt {
             public val BundledAlpha: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.BundledAlpha
             @androidx.compose.runtime.Composable
             public fun BundledAlpha(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.BundledAlpha else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.BundledAlpha, *args)
+            public val BundledConcord: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.BundledConcord
+            @androidx.compose.runtime.Composable
+            public fun BundledConcord(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.BundledConcord else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.BundledConcord, *args)
             public val RestartHint: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.RestartHint
             @androidx.compose.runtime.Composable
             public fun RestartHint(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.RestartHint else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.RestartHint, *args)

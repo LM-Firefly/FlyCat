@@ -41,6 +41,8 @@ abstract class BuildSoPayloadTask : DefaultTask() {
         }
     }
     companion object {
-        val BOOTSTRAP_LIBRARIES = setOf("libprivkitstarter.so")
+        // libc++_shared.so is the NDK runtime a Concord kernel links against; it must stay a
+        // loadable ELF because System.loadLibrary resolves it before the kernel is loaded.
+        val BOOTSTRAP_LIBRARIES = setOf("libprivkitstarter.so", "libc++_shared.so")
     }
 }

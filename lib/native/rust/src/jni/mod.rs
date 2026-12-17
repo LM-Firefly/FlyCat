@@ -50,6 +50,13 @@ use crate::compiler::{
 use crate::compiler::result::{compile_error_json, encode_compile_result};
 use crate::model::CompileRequest;
 
+mod concord;
+
+/// Whether the process runs a side-loaded Concord kernel.
+pub(crate) fn concord_kernel_active() -> bool {
+    concord::is_active()
+}
+
 type QueryGroupNamesFn = unsafe extern "C" fn(c_int) -> *mut c_char;
 type QueryGroupFn = unsafe extern "C" fn(*const c_char, *const c_char) -> *mut c_char;
 type QueryGroupsBatchFn = unsafe extern "C" fn(*const c_char, *const c_char) -> *mut c_char;
@@ -232,6 +239,9 @@ enum CallbackDispatchMessage {
     ReleaseObject {
         obj: usize,
     },
+    ConcordMessage {
+        payload: String,
+    },
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -253,6 +263,9 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
     static SYMBOLS: OnceLock<Result<MihomoQuerySymbols, String>> = OnceLock::new();
     SYMBOLS
         .get_or_init(|| {
+            if concord::is_active() {
+                return Err("concord kernel is active".to_string());
+            }
             let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
             let q_names = CString::new("queryGroupNames").map_err(|_| "invalid symbol name".to_string())?;
             let q_group = CString::new("queryGroup").map_err(|_| "invalid symbol name".to_string())?;
@@ -724,6 +737,9 @@ fn resolve_query_core_version() -> Result<QueryCoreVersionFn, String> {
     static SYMBOL: OnceLock<Result<QueryCoreVersionFn, String>> = OnceLock::new();
     SYMBOL
         .get_or_init(|| {
+            if concord::is_active() {
+                return Err("concord kernel is active".to_string());
+            }
             let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
             let symbol_name = CString::new("queryCoreVersion").map_err(|_| "invalid symbol name".to_string())?;
 
@@ -896,6 +912,9 @@ fn resolve_mihomo_bridge_symbols() -> Result<&'static MihomoBridgeSymbols, Strin
     static SYMBOLS: OnceLock<Result<MihomoBridgeSymbols, String>> = OnceLock::new();
     SYMBOLS
         .get_or_init(|| {
+            if concord::is_active() {
+                return Err("concord kernel is active".to_string());
+            }
             let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
             let load_name = CString::new("loadCompiledRaw").map_err(|_| "invalid symbol name".to_string())?;
             let load_sync_name = CString::new("loadCompiledRawSync").map_err(|_| "invalid symbol name".to_string())?;
@@ -1003,6 +1022,9 @@ fn callback_sender() -> Option<&'static SyncSender<CallbackDispatchMessage>> {
                                         let global = unsafe { env.global_from_raw::<JObject>(obj as jobject) };
                                         drop(global);
                                     }
+                                }
+                                CallbackDispatchMessage::ConcordMessage { payload } => {
+                                    concord::dispatch_message(env, &payload);
                                 }
                             }
                             Ok(())
@@ -1192,6 +1214,7 @@ fn dispatch_via_callback_thread(message: CallbackDispatchMessage) -> bool {
                 CallbackDispatchMessage::PackedTraffic { .. }
                 | CallbackDispatchMessage::ReliableStringReceived { .. }
                 | CallbackDispatchMessage::FetchComplete { .. }
+                | CallbackDispatchMessage::ConcordMessage { .. }
                 | CallbackDispatchMessage::ReleaseObject { .. } => false,
                 CallbackDispatchMessage::DroppableStringReceived { .. }
                 | CallbackDispatchMessage::FetchReport { .. } => {

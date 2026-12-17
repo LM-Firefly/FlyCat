@@ -26,13 +26,17 @@ KERNEL_PROPERTIES="$PROJECT_ROOT/kernel.properties"
 GOLANG_ROOT="$PROJECT_ROOT/lib/mihomo"
 GOLANG_MAIN="$PROJECT_ROOT/lib/native/go"
 MIHOMO_DIR="$GOLANG_ROOT/mihomo"
+CONCORD_ROOT="$PROJECT_ROOT/lib/concord"
+CONCORD_DIR="$CONCORD_ROOT/concord"
 
 usage() {
-  echo "Usage: $(basename "$0") <alpha|meta|smart>"
+  echo "Usage: $(basename "$0") <alpha|meta|smart|concord>"
   exit 1
 }
 
 CHOICE="${1:-}"
+# mihomo：Go 内核源码；concord：Rust 内核源码。
+KIND=mihomo
 case "$CHOICE" in
   alpha|Alpha)
     REPO_URL="https://github.com/MetaCubeX/mihomo.git"
@@ -49,6 +53,12 @@ case "$CHOICE" in
     BRANCH_NAME="Alpha"
     VERSION_SUFFIX="-Smart"
     ;;
+  concord|Concord)
+    KIND=concord
+    REPO_URL="${CONCORD_REPO:-https://github.com/concord-net/concord.git}"
+    BRANCH_NAME="${CONCORD_REF:-main}"
+    VERSION_SUFFIX=""
+    ;;
   *)
     usage
     ;;
@@ -62,7 +72,9 @@ require_cmd() {
 }
 
 require_cmd git
-require_cmd go
+if [ "$KIND" = mihomo ]; then
+  require_cmd go
+fi
 
 update_kernel_properties() {
   tmp_file="$KERNEL_PROPERTIES.tmp.$$"
@@ -112,6 +124,57 @@ sync_repo() {
   fi
   echo "Cloning $REPO_URL (branch $BRANCH_NAME) -> $MIHOMO_DIR"
   git clone --branch "$BRANCH_NAME" --single-branch "$REPO_URL" "$MIHOMO_DIR"
+}
+
+sync_concord_repo() {
+  if [ -d "$CONCORD_DIR" ]; then
+    echo "Removing existing directory $CONCORD_DIR"
+    rm -rf "$CONCORD_DIR"
+  fi
+  mkdir -p "$CONCORD_ROOT"
+  echo "Cloning $REPO_URL (branch $BRANCH_NAME) -> $CONCORD_DIR"
+  git clone --branch "$BRANCH_NAME" --single-branch "$REPO_URL" "$CONCORD_DIR"
+}
+
+update_concord_properties() {
+  tmp_file="$KERNEL_PROPERTIES.tmp.$$"
+  : > "$tmp_file"
+  seen_repo=0
+  seen_branch=0
+  seen_dir=0
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      external.concord.repo=*)
+        echo "external.concord.repo=$REPO_URL" >> "$tmp_file"
+        seen_repo=1
+        ;;
+      external.concord.branch=*)
+        echo "external.concord.branch=$BRANCH_NAME" >> "$tmp_file"
+        seen_branch=1
+        ;;
+      external.concord.dir=*)
+        echo "external.concord.dir=lib/concord/concord" >> "$tmp_file"
+        seen_dir=1
+        ;;
+      *)
+        echo "$line" >> "$tmp_file"
+        ;;
+    esac
+  done < "$KERNEL_PROPERTIES"
+
+  if [ "$seen_repo" -eq 0 ]; then
+    echo "external.concord.repo=$REPO_URL" >> "$tmp_file"
+  fi
+  if [ "$seen_branch" -eq 0 ]; then
+    echo "external.concord.branch=$BRANCH_NAME" >> "$tmp_file"
+  fi
+  if [ "$seen_dir" -eq 0 ]; then
+    echo "external.concord.dir=lib/concord/concord" >> "$tmp_file"
+  fi
+
+  mv "$tmp_file" "$KERNEL_PROPERTIES"
+  echo "Updated kernel.properties -> concord repo=$REPO_URL branch=$BRANCH_NAME"
 }
 
 run_tidy() {
@@ -168,10 +231,15 @@ apply_patches() {
   fi
 }
 
-update_kernel_properties
-sync_repo
-apply_patches
-run_tidy "$GOLANG_ROOT"
-run_tidy "$GOLANG_MAIN"
+if [ "$KIND" = concord ]; then
+  update_concord_properties
+  sync_concord_repo
+else
+  update_kernel_properties
+  sync_repo
+  apply_patches
+  run_tidy "$GOLANG_ROOT"
+  run_tidy "$GOLANG_MAIN"
+fi
 
 echo "Done: selected $CHOICE"

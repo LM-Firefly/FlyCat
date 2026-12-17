@@ -32,6 +32,7 @@ import java.io.InputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.zip.ZipFile
+import com.github.lmfirefly.flycat.core.kernel.KernelManager
 import org.tukaani.xz.XZInputStream
 import timber.log.Timber
 
@@ -52,8 +53,10 @@ import timber.log.Timber
 object NativeLibraryLoader {
     private const val ROOT_DIR = "nativelibs"
 
-    // Dependency order: liboverride first, then libmihomo.
-    private val CORE_LIBS = listOf("liboverride.so", "libmihomo.so")
+    private const val OVERRIDE_LIB = "liboverride.so"
+    // 内核库名随内核类型变化：mihomo 为 libmihomo.so，Concord 为 libconcord.so。
+    private val KERNEL_LIBS = listOf("libmihomo.so", "libconcord.so")
+    private fun coreLibs(): List<String> = listOf(OVERRIDE_LIB) + KERNEL_LIBS
 
     // libmihomo.so -> libmihomo.xz.so ; naming convention for XZ-compressed payloads.
     private fun compressedName(soName: String) = soName.removeSuffix(".so") + ".xz.so"
@@ -66,7 +69,7 @@ object NativeLibraryLoader {
             return
         }
         if (!tryLoadFromBundle(context)) {
-            loadFromClassLoader()
+            loadFromClassLoader(context)
         }
     }
 
@@ -82,13 +85,18 @@ object NativeLibraryLoader {
             val activeFile = java.io.File(libDir, "active-kernel")
             if (!activeFile.isFile) return false
             val activeId = activeFile.readText().trim()
-            if (activeId.isEmpty() || activeId == "bundled-alpha") return false
-            val kernelFile = java.io.File(libDir, "libmihomo-$activeId.so")
+            if (activeId.isEmpty() || activeId == KernelManager.BUNDLED_CORE_ID) return false
+            val kernelFile = KernelManager.libraryFile(context, activeId)
             if (!kernelFile.isFile) return false
             // 确保文件不可写——Android 16+ 会拒绝可写的 .so 文件。
             kernelFile.setReadOnly()
             // 从ClassLoader加载liboverride，从下载的内核加载libmihomo
             System.loadLibrary("override")
+            if (KernelManager.installedKind(context, activeId) == KernelManager.KIND_CONCORD) {
+                // 部分 libconcord.so 依赖 NDK 的 C++ 运行时；静态链接的内核没有这个依赖，缺库不应让整个内核加载失败。
+                runCatching { System.loadLibrary("c++_shared") }
+                    .onFailure { Timber.w(it, "libc++_shared.so unavailable for Concord kernel") }
+            }
             System.load(kernelFile.absolutePath)
             Timber.i("Loaded downloaded kernel: $activeId")
             true
@@ -105,15 +113,26 @@ object NativeLibraryLoader {
     fun tryLoadFromBundle(context: Context): Boolean {
         if (!hasCompressedBundle(context)) return false
         val libDir = ensureExtracted(context)
-        CORE_LIBS.forEach { name -> System.load(File(libDir, name).absolutePath) }
+        System.load(File(libDir, OVERRIDE_LIB).absolutePath)
+        val kernel = KERNEL_LIBS.map { File(libDir, it) }.firstOrNull { it.length() > 0L }
+            ?: error("Kernel library was not extracted")
+        System.load(kernel.absolutePath)
         Timber.i("Loaded core native libraries from compressed payload")
         return true
     }
 
-    private fun loadFromClassLoader() {
-        CORE_LIBS.forEach { name ->
-            System.loadLibrary(name.removePrefix("lib").removeSuffix(".so"))
-        }
+    /**
+     * 已解压的核心库副本（installCompressedNativeLibs 落到私有目录的那份）；没有压缩载荷时返回 null。
+     * 发布版 APK 的 lib/<abi>/<name>.so 是 XZ 数据，dlopen 必须指向解压副本。
+     */
+    fun coreLibraryFile(context: Context, name: String): File? = runCatching {
+        File(ensureExtractedAll(context), name).takeIf(File::isFile)
+    }.getOrNull()
+
+    private fun loadFromClassLoader(context: Context) {
+        System.loadLibrary("override")
+        val kernel = if (KernelManager.activeKernelKind(context) == KernelManager.KIND_CONCORD) "concord" else "mihomo"
+        System.loadLibrary(kernel)
     }
 
     /** 解载全部 XZ 原生载荷到私有目录，并注入 classloader 的 native library 搜索路径，使第三方库内部的 System.loadLibrary 按名查找（MMKV/Javet 等）命中解载副本。 */
@@ -185,7 +204,7 @@ object NativeLibraryLoader {
     }
 
     private fun hasCompressedBundle(context: Context): Boolean {
-        val available = CORE_LIBS.associateWith { name ->
+        val available = coreLibs().associateWith { name ->
             try {
                 openCompressed(context, name).close()
                 true
@@ -194,10 +213,8 @@ object NativeLibraryLoader {
             }
         }
         if (available.values.none { present -> present }) return false
-        check(available.values.all { present -> present }) {
-            "Incomplete compressed native library bundle: " +
-                available.filterValues { present -> !present }.keys.joinToString()
-        }
+        check(available.getValue(OVERRIDE_LIB)) { "Incomplete compressed native library bundle: $OVERRIDE_LIB" }
+        check(KERNEL_LIBS.any(available::getValue)) { "Incomplete compressed native library bundle: no kernel library" }
         return true
     }
 
@@ -207,11 +224,11 @@ object NativeLibraryLoader {
         // libraries extracted from an older build. The installed lib/ ABI is already device-only.
         val libDir = File(root, installId(context))
 
-        if (CORE_LIBS.all { name -> File(libDir, name).length() > 0L }) return libDir
+        if (File(libDir, OVERRIDE_LIB).length() > 0L && KERNEL_LIBS.any { File(libDir, it).length() > 0L }) return libDir
 
         withExtractionLock(root) {
             libDir.mkdirs()
-            CORE_LIBS.forEach { name ->
+            coreLibs().forEach { name ->
                 val target = File(libDir, name)
                 if (target.length() <= 0L) {
                     decompress(context, name, target)

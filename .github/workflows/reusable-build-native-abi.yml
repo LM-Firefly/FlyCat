@@ -6,12 +6,26 @@ on:
       channel:
         required: true
         type: string
-      kernel_channel:
-        required: true
-        type: string
       abi:
         required: true
         type: string
+      # mihomo：Go 内核 + Rust override；concord：Rust override + Concord 内核库。
+      kernel_kind:
+        required: false
+        type: string
+        default: mihomo
+      kernel_channel:
+        required: false
+        type: string
+        default: ""
+      concord_repo:
+        required: false
+        type: string
+        default: https://github.com/concord-net/concord.git
+      concord_ref:
+        required: false
+        type: string
+        default: main
 
 permissions:
   contents: read
@@ -38,20 +52,20 @@ jobs:
         uses: fwilhe2/setup-kotlin@696bb9736e239fed77682eb924a0935128ccb0af # main
 
       - name: Setup Go
+        if: inputs.kernel_kind == 'mihomo'
         uses: actions/setup-go@v7
         with:
           go-download-base-url: 'https://github.com/MetaCubeX/go/releases/download/build'
           go-version: '1.27'
 
       - name: Setup Rust
-        # nightly + rust-src: the rust build uses -Zbuild-std and
-        # -Cpanic=immediate-abort to shrink liboverride.so (~18%), see
-        # RustBuilder in scripts/native-build.main.kts.
+        # 稳定版：与 Concord 内核构建共用同一版本。浮动 nightly 的编译器回归
+        # 会导致依赖（如 jni 0.22.4）编译失败，仓库代码本身不需要 nightly 特性。
         uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
         with:
-          toolchain: nightly
+          toolchain: "1.100.0"
           targets: armv7-linux-androideabi,aarch64-linux-android,i686-linux-android,x86_64-linux-android
-          components: rust-src, clippy
+          components: clippy
 
       - name: Cache Rust
         uses: actions/cache@v6
@@ -68,6 +82,7 @@ jobs:
             ${{ runner.os }}-rust-v2-
 
       - name: Install cargo-ndk
+        if: inputs.kernel_kind == 'mihomo'
         run: |
           if ! command -v cargo-ndk >/dev/null 2>&1; then
             cargo install cargo-ndk
@@ -97,6 +112,7 @@ jobs:
           echo "ndk.dir=${ANDROID_SDK_ROOT}/ndk/30.0.16248370" >> local.properties
 
       - name: Update CA certificates
+        if: inputs.kernel_kind == 'mihomo'
         run: |
           sudo apt-get update
           sudo apt-get install -y ca-certificates
@@ -105,6 +121,7 @@ jobs:
           cp -f /etc/ssl/certs/ca-certificates.crt core/src/foss/golang/mihomo/component/ca/ca-certificates.crt
 
       - name: Sync kernel
+        if: inputs.kernel_kind == 'mihomo'
         run: |
           chmod +x scripts/sync-kernel.sh
           ./scripts/sync-kernel.sh "${{ inputs.kernel_channel }}"
@@ -113,12 +130,40 @@ jobs:
         run: test -f lib/native/rust/Cargo.toml
 
       - name: Run Rust unit tests
+        if: inputs.kernel_kind == 'mihomo'
         run: cd lib/native/rust && cargo test
 
       - name: Run Rust clippy
+        if: inputs.kernel_kind == 'mihomo'
         run: cd lib/native/rust && cargo clippy -- -D warnings
 
+      - name: Install Concord build dependencies
+        if: inputs.kernel_kind == 'concord'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev ninja-build make cmake
+          # 用 git main：已发布的 cargo-ndk 会给 bindgen 传无版本 target triple，
+          # 导致 NDK cdefs.h 报 "Unversioned target triples are not supported!"。
+          # 缓存里可能残留发布版，因此强制重装。
+          cargo install --git https://github.com/bbqsrc/cargo-ndk --locked --force cargo-ndk
+
+      - name: Sync Concord source
+        if: inputs.kernel_kind == 'concord'
+        env:
+          CONCORD_REPO: ${{ inputs.concord_repo }}
+          CONCORD_REF: ${{ inputs.concord_ref }}
+        run: |
+          chmod +x scripts/sync-kernel.sh
+          ./scripts/sync-kernel.sh concord
+
+      - name: Fetch Concord dependencies
+        if: inputs.kernel_kind == 'concord'
+        run: |
+          (cd lib/concord/concord && cargo fetch)
+          python3 scripts/boring_sys_fix.py
+
       - name: Build native libraries for ABI
+        if: inputs.kernel_kind == 'mihomo'
         env:
           ABI_APP_LIST: ${{ inputs.abi }}
           ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
@@ -126,11 +171,29 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/30.0.16248370
         run: kotlin scripts/native-build.main.kts --go --rust
 
+      - name: Build override library for ABI
+        if: inputs.kernel_kind == 'concord'
+        env:
+          ABI_APP_LIST: ${{ inputs.abi }}
+          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/30.0.16248370
+        run: kotlin scripts/native-build.main.kts --rust
+
+      - name: Build Concord kernel
+        if: inputs.kernel_kind == 'concord'
+        env:
+          ABI_APP_LIST: ${{ inputs.abi }}
+          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/30.0.16248370
+        run: kotlin scripts/native-build.main.kts --concord
+
       - name: Verify native outputs
         shell: bash
         run: |
           set -eu
-          test -f "jniLibs/${{ inputs.abi }}/libmihomo.so"
+          test -f "jniLibs/${{ inputs.abi }}/libmihomo.so" || test -f "jniLibs/${{ inputs.abi }}/libconcord.so"
           test -f "jniLibs/${{ inputs.abi }}/liboverride.so"
 
       - name: Upload ABI artifact
@@ -138,7 +201,7 @@ jobs:
         with:
           name: native-${{ inputs.channel }}-${{ inputs.abi }}
           path: |
-            jniLibs/${{ inputs.abi }}/libmihomo.so
+            jniLibs/${{ inputs.abi }}/lib${{ inputs.kernel_kind == 'concord' && 'concord' || 'mihomo' }}.so
             jniLibs/${{ inputs.abi }}/liboverride.so
           if-no-files-found: error
 

@@ -310,6 +310,9 @@ fn resolve_mihomo_inspect_symbols() -> Result<&'static MihomoInspectSymbols, Str
     static SYMBOLS: OnceLock<Result<MihomoInspectSymbols, String>> = OnceLock::new();
     SYMBOLS
         .get_or_init(|| {
+            if concord_active() {
+                return Err("concord kernel is active".to_string());
+            }
             let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
             let symbol_name = CString::new("inspectCompiledGroupsResult")
                 .map_err(|_| "invalid symbol name".to_string())?;
@@ -346,11 +349,41 @@ fn resolve_mihomo_inspect_symbols() -> Result<&'static MihomoInspectSymbols, Str
         .map_err(Clone::clone)
 }
 
+/// Whether the process runs a side-loaded Concord kernel.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn concord_active() -> bool {
+    crate::jni::concord_kernel_active()
+}
+
+/// Group names straight from the compiled document, for a kernel that has no
+/// mihomo inspect entrypoint.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn inspect_group_names_from_raw(config_raw_json: &str, exclude_not_selectable: bool) -> Option<String> {
+    let document: serde_json::Value = serde_json::from_str(config_raw_json).ok()?;
+    let groups = document.get("proxy-groups")?.as_array()?;
+    let names: Vec<&str> = groups
+        .iter()
+        .filter_map(|group| {
+            let object = group.as_object()?;
+            let name = object.get("name")?.as_str()?;
+            let kind = object.get("type").and_then(|value| value.as_str()).unwrap_or("");
+            if exclude_not_selectable && kind != "select" {
+                return None;
+            }
+            Some(name)
+        })
+        .collect();
+    serde_json::to_string(&names).ok()
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) fn inspect_compiled_group_names_from_raw(
     config_raw_json: &str,
     exclude_not_selectable: bool,
 ) -> Option<String> {
+    if concord_active() {
+        return inspect_group_names_from_raw(config_raw_json, exclude_not_selectable);
+    }
     let symbols = resolve_mihomo_inspect_symbols().ok()?;
     let config_raw = CString::new(config_raw_json).ok()?;
     let raw_ptr = unsafe {
@@ -369,12 +402,65 @@ pub(crate) fn inspect_compiled_group_names_from_raw(
     Some(response)
 }
 
+/// Quote a scalar as a YAML double-quoted string.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn yaml_quote(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// mihomo-compatible `inspectResult` payload built from the compiled document for a
+/// kernel that has no mihomo inspect entrypoint.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn inspect_groups_payload_from_raw(
+    config_raw_json: &str,
+    exclude_not_selectable: bool,
+) -> Option<String> {
+    let document: serde_json::Value = serde_json::from_str(config_raw_json).ok()?;
+    let groups = document.get("proxy-groups")?.as_array()?;
+    let mut yaml = String::new();
+    for group in groups {
+        let object = group.as_object()?;
+        let name = object.get("name")?.as_str()?;
+        let kind = object
+            .get("type")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        if exclude_not_selectable && kind != "select" {
+            continue;
+        }
+        yaml.push_str("- name: ");
+        yaml.push_str(&yaml_quote(name));
+        yaml.push_str("\n  type: ");
+        yaml.push_str(&yaml_quote(kind));
+        yaml.push_str("\n  proxies: []\n  now: \"\"\n");
+    }
+    let payload = serde_json::json!({ "success": true, "payload": yaml });
+    serde_json::to_string(&payload).ok()
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) fn inspect_compiled_groups_from_raw(
     config_raw_json: &str,
     profile_dir: &str,
     exclude_not_selectable: bool,
 ) -> Option<String> {
+    if concord_active() {
+        return inspect_groups_payload_from_raw(config_raw_json, exclude_not_selectable);
+    }
     let symbols = resolve_mihomo_inspect_symbols().ok()?;
     let config_raw = CString::new(config_raw_json).ok()?;
     let profile_dir_c = CString::new(profile_dir).ok()?;
@@ -637,6 +723,12 @@ pub unsafe extern "C" fn override_compile_and_inspect_groups(
                 .into_raw();
         }
     };
+
+    if concord_active() {
+        let response = inspect_groups_payload_from_raw(&compile.config_raw, exclude_not_selectable != 0)
+            .unwrap_or_else(|| encode_inspect_error("inspect compiled groups failed"));
+        return CString::new(response).unwrap_or_default().into_raw();
+    }
 
     let symbols = match resolve_mihomo_inspect_symbols() {
         Ok(s) => s,

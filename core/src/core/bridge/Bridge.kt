@@ -184,6 +184,9 @@ object Bridge {
 
     private external fun nativeInit(home: String, versionName: String, sdkVersion: Int, kernelGitVersion: String)
 
+    /** Tells the Rust host which kernel backs this process before any core call. */
+    private external fun nativeSetKernelKind(concord: Boolean)
+
     init {
         val ctx = Global.application
 
@@ -195,11 +198,16 @@ object Bridge {
         val home = ctx.runtimeHomeDir.apply { mkdirs() }.absolutePath
         val versionName = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "unknown"
         val sdkVersion = Build.VERSION.SDK_INT
+        val isConcord = KernelManager.activeKernelKind(ctx) == KernelManager.KIND_CONCORD
+        nativeSetKernelKind(isConcord)
 
         // 读取活动内核的版本信息，而非使用编译时常量。
         // 这样 web dashboard（/version）会显示实际加载的内核版本。
         val activeKernelVersion = readActiveKernelVersion(ctx)
-        nativeInit(home, versionName, sdkVersion, activeKernelVersion)
+        // Concord 内核通过自己的 JSON-RPC 会话启动，不初始化 mihomo 的 Go 核心。
+        if (!isConcord) {
+            nativeInit(home, versionName, sdkVersion, activeKernelVersion)
+        }
         if (activeKernelVersion != BuildConfigHolder.kernelGitVersion) {
             BuildConfigHolder.updateKernelVersion(activeKernelVersion)
         }
@@ -211,7 +219,7 @@ object Bridge {
      */
     private fun readActiveKernelVersion(ctx: android.content.Context): String {
         val activeId = KernelManager.activeKernelId(ctx)
-        if (activeId == KernelManager.BUNDLED_ALPHA_ID) return BuildConfigHolder.kernelGitVersion
+        if (activeId == KernelManager.BUNDLED_CORE_ID) return BuildConfigHolder.kernelGitVersion
         val name = KernelManager.installedName(ctx, activeId)
         val commit = KernelManager.installedCommit(ctx, activeId)
         return if (name.isNotBlank() && !commit.isNullOrBlank()) {
