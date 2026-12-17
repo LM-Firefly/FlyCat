@@ -117,7 +117,7 @@ class NetworkSettingsViewModel(
     private val _kernels = MutableStateFlow<List<KernelInfo>>(emptyList())
     val kernels: StateFlow<List<KernelInfo>> = _kernels.asStateFlow()
 
-    private val _activeKernelId = MutableStateFlow(KernelManager.BUNDLED_ALPHA_ID)
+    private val _activeKernelId = MutableStateFlow(KernelManager.BUNDLED_CORE_ID)
     val activeKernelId: StateFlow<String> = _activeKernelId.asStateFlow()
 
     private val _kernelBusy = MutableStateFlow(false)
@@ -477,7 +477,7 @@ class NetworkSettingsViewModel(
     fun selectKernel(id: String) {
         viewModelScope.launch {
             try {
-                if (id == KernelManager.BUNDLED_ALPHA_ID) {
+                if (id == KernelManager.BUNDLED_CORE_ID) {
                     withContext(Dispatchers.IO) { KernelManager.activate(getApplication(), id) }
                 } else if (KernelManager.isInstalled(getApplication(), id)) {
                     // 已安装的内核：检查 index 是否有同 channel 的更新版本
@@ -500,10 +500,7 @@ class NetworkSettingsViewModel(
                             // 若 ID 变了（如 alpha-f295ba → alpha-fb66af），清理旧文件
                             if (latest.id != id) {
                                 withContext(Dispatchers.IO) {
-                                    val ctx = getApplication<Application>()
-                                    val libDir = ctx.filesDir.resolve("lib")
-                                    File(libDir, "libmihomo-$id.so").delete()
-                                    File(libDir, "libmihomo-$id.json").delete()
+                                    KernelManager.removeKernel(getApplication(), id)
                                 }
                             }
                             refreshInstalledKernelCommits()
@@ -531,7 +528,7 @@ class NetworkSettingsViewModel(
                 }
                 refreshInstalledKernelCommits()
                 refreshEbpfAvailability()
-                if (_activeKernelId.value != KernelManager.BUNDLED_ALPHA_ID) {
+                if (_activeKernelId.value != KernelManager.BUNDLED_CORE_ID) {
                     _restartRequired.value = true
                 }
             } catch (e: Exception) {

@@ -59,11 +59,11 @@ class RootTunTransport : RuntimeTransport {
     }
 
     companion object {
-        /** Finds the mihomo root daemon PID by scanning /proc for the libmihomo.so executable. */
+        /** Finds the root daemon PID by scanning /proc for the kernel executable (libmihomo.so / libconcord.so). */
         fun findMihomoPid(): Int? = runCatching {
             Shell.cmd(
                 "for proc in /proc/[0-9]*; do " + "pid=\${proc##*/}; exe=\$(readlink \"\$proc/exe\" 2>/dev/null); " +
-                    "case \"\${exe%% *}\" in */libmihomo.so) echo \$pid;; esac; " + "done"
+                    "case \"\${exe%% *}\" in */libmihomo.so|*/libconcord.so) echo \$pid;; esac; " + "done"
             ).exec().out.mapNotNull { it.trim().toIntOrNull() }.firstOrNull()
         }.getOrNull()
     }

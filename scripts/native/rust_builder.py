@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import shutil
+
 from .command import command_failure, execute_command
-from .config import ProjectConfig, configured_abis
+from .config import ABI_TO_NDK_TARGET, NdkTools, ProjectConfig, SystemDetector, configured_abis
 
 
 class _RustCrateBuilder:
@@ -43,7 +45,9 @@ class _RustCrateBuilder:
             ],
             working_dir=self.source_dir,
             environment={
-                "RUSTUP_TOOLCHAIN": "nightly",
+                # 与 .github/workflows/reusable-build-native-abi.yml 的 Setup Rust 保持一致；
+                # 浮动 nightly 的编译器回归会打断依赖编译（如 jni 0.22.4）。
+                "RUSTUP_TOOLCHAIN": "1.100.0",
                 "RUSTFLAGS": f"-Cpanic=unwind -C link-arg=-Wl,-soname,{self.soname}",
             },
             stdout_prefix=f"[building][{abi}]",
@@ -66,3 +70,24 @@ class RustBuilder(_RustCrateBuilder):
 
     def __init__(self, config: ProjectConfig):
         super().__init__(config, name="Rust", source_relative="lib/native/rust", output_relative="build/native/rust", soname="liboverride.so")
+
+    def build_for_abi(self, abi: str) -> None:
+        super().build_for_abi(abi)
+        self.copy_cpp_runtime(abi)
+
+    def copy_cpp_runtime(self, abi: str) -> None:
+        """Ships the NDK C++ runtime a side-loaded Concord kernel links against."""
+        ndk = NdkTools(self.config)
+        target = ABI_TO_NDK_TARGET.get(abi)
+        if not target:
+            return
+        source = (
+            ndk.ndk_dir / "toolchains" / "llvm" / "prebuilt" / SystemDetector.host_tag()
+            / "sysroot" / "usr" / "lib" / target / "libc++_shared.so"
+        )
+        if not source.is_file():
+            raise RuntimeError(f"[Rust] Missing NDK C++ runtime: {source}")
+        destination = self.root / "jniLibs" / abi / "libc++_shared.so"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        print(f"[Rust] Copied {source.name} to {destination}")

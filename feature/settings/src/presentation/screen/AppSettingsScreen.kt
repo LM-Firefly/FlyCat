@@ -453,11 +453,13 @@ private fun AppNetworkSettingsSection(viewModel: AppSettingsViewModel) {
                 FlyTxt.AppSettings.Network.UpdateChannelStable,
                 FlyTxt.AppSettings.Network.UpdateChannelPre,
                 FlyTxt.AppSettings.Network.UpdateChannelSmart,
+                FlyTxt.AppSettings.Network.UpdateChannelConcord,
             ),
             values = listOf(
                 UpdateSource.Latest,
                 UpdateSource.Prerelease,
                 UpdateSource.Smart,
+                UpdateSource.Concord,
             ),
             onValueChange = viewModel::onUpdateSourceChange,
         )

@@ -26,6 +26,8 @@ import com.github.lmfirefly.flycat.core.bridge.ClashException
 import com.github.lmfirefly.flycat.core.bridge.FetchCallback
 import com.github.lmfirefly.flycat.core.bridge.LogcatInterface
 import com.github.lmfirefly.flycat.core.bridge.TunInterface
+import com.github.lmfirefly.flycat.core.concord.ConcordClashEngine
+import com.github.lmfirefly.flycat.core.concord.ConcordRuntime
 import com.github.lmfirefly.flycat.core.model.AgeKeyPair
 import com.github.lmfirefly.flycat.core.model.CompileRawSummary
 import com.github.lmfirefly.flycat.core.model.CompileRequest
@@ -135,7 +137,7 @@ interface ClashEngine {
  * **线程安全**：该对象中的所有方法都通过 [Bridge] 委托给原生代码。原生引擎负责自身的同步。
  * Kotlin 调用方可以从任意线程调用这些方法，但耗时操作（例如 [compilePreview]、[fetchAndValid]）应在后台调度器（[Dispatchers.IO] 或 [Dispatchers.Default]）中调用，以避免阻塞主线程。
  */
-object Clash : ClashEngine {
+object MihomoClashEngine : ClashEngine {
     private val ClashJson = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -314,4 +316,148 @@ object Clash : ClashEngine {
     }
     override fun verifyPublicKeys(publicKeys: List<String>): Boolean = Bridge.nativeVerifyPublicKeys(publicKeys.joinToString("\n"))
     fun convertMrsToText(filePath: String): String? = Bridge.nativeConvertMrsToText(filePath)
+}
+
+/** The engine of the active kernel: a side-loaded Concord core or the bundled mihomo. */
+object ClashEngines {
+    val current: ClashEngine
+        get() = if (ConcordRuntime.isActive()) ConcordClashEngine else MihomoClashEngine
+}
+
+/**
+ * Process-wide entry point used by the app. Every [ClashEngine] call follows the
+ * kernel selected in the settings; the mihomo-only helpers keep their old path.
+ */
+object Clash : ClashEngine {
+    private val backend: ClashEngine get() = ClashEngines.current
+    private val ClashJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+    override fun compilePreview(request: CompileRequest): CompileResult = backend.compilePreview(request)
+
+    override fun compileAndLoadConfigSummary(request: CompileRequest, completable: CompletableDeferred<Unit>): CompileRawSummary =
+        backend.compileAndLoadConfigSummary(request, completable)
+
+    override fun compileAndInspectGroups(request: CompileRequest, profileDir: File, excludeNotSelectable: Boolean): List<ProxyGroup> =
+        backend.compileAndInspectGroups(request, profileDir, excludeNotSelectable)
+
+    override fun compileAndInspectTunRouteExcludeAddress(request: CompileRequest): List<String> =
+        backend.compileAndInspectTunRouteExcludeAddress(request)
+
+    override fun reset() = backend.reset()
+
+    override fun forceGc() = backend.forceGc()
+
+    override fun queryTunnelState(): TunnelState = backend.queryTunnelState()
+
+    override fun queryTrafficNow(): Traffic = backend.queryTrafficNow()
+
+    override fun queryTrafficTotal(): Traffic = backend.queryTrafficTotal()
+
+    override fun queryConnections(): ConnectionSnapshot = backend.queryConnections()
+
+    override fun queryConnectionsOverview(): ConnectionOverviewSnapshot = backend.queryConnectionsOverview()
+
+    override fun queryRules(): List<RuntimeRule> = backend.queryRules()
+
+    override fun setRuleDisabled(index: Int, disabled: Boolean): Boolean = backend.setRuleDisabled(index, disabled)
+
+    override fun closeConnection(id: String): Boolean = backend.closeConnection(id)
+
+    override fun closeAllConnections() = backend.closeAllConnections()
+
+    override fun notifyDnsChanged(dns: List<String>) = backend.notifyDnsChanged(dns)
+
+    override fun notifyTimeZoneChanged(name: String, offset: Int) = backend.notifyTimeZoneChanged(name, offset)
+
+    override fun startTun(
+        fd: Int,
+        stack: String,
+        gateway: String,
+        portal: String,
+        dns: String,
+        markSocket: (Int) -> Boolean,
+        querySocketOwner: (protocol: Int, source: InetSocketAddress, target: InetSocketAddress) -> String,
+    ) = backend.startTun(fd, stack, gateway, portal, dns, markSocket, querySocketOwner)
+
+    override fun stopTun() = backend.stopTun()
+
+    override fun startRootTun(config: TunConfig): String? = backend.startRootTun(config)
+
+    override fun stopRootTun() = backend.stopRootTun()
+
+    override fun startHttp(listenAt: String): String? = backend.startHttp(listenAt)
+
+    override fun stopHttp() = backend.stopHttp()
+
+    override fun queryGroupNames(excludeNotSelectable: Boolean): List<String> = backend.queryGroupNames(excludeNotSelectable)
+
+    override fun inspectCompiledGroups(yamlText: String, profileDir: File, excludeNotSelectable: Boolean): List<ProxyGroup> =
+        backend.inspectCompiledGroups(yamlText, profileDir, excludeNotSelectable)
+
+    override fun inspectCompiledGroupNames(yamlText: String, excludeNotSelectable: Boolean): List<String> =
+        backend.inspectCompiledGroupNames(yamlText, excludeNotSelectable)
+
+    override fun queryGroup(name: String, sort: ProxySort): ProxyGroup = backend.queryGroup(name, sort)
+
+    override fun queryGroupsBatch(names: List<String>, sort: ProxySort): List<ProxyGroup> = backend.queryGroupsBatch(names, sort)
+
+    override fun healthCheck(name: String): CompletableDeferred<Unit> = backend.healthCheck(name)
+
+    override fun healthCheckProxy(proxyName: String): CompletableDeferred<String> = backend.healthCheckProxy(proxyName)
+
+    override fun healthCheckAll() = backend.healthCheckAll()
+
+    override fun patchTunnelMode(mode: TunnelState.Mode): Boolean = backend.patchTunnelMode(mode)
+
+    override fun patchSelector(selector: String, name: String): Boolean = backend.patchSelector(selector, name)
+
+    override fun patchForceSelector(selector: String, name: String): Boolean = backend.patchForceSelector(selector, name)
+
+    override fun fetchAndValid(path: File, url: String, force: Boolean, reportStatus: (FetchStatus) -> Unit): CompletableDeferred<Unit> =
+        backend.fetchAndValid(path, url, force, reportStatus)
+
+    override fun queryProviders(): List<Provider> = backend.queryProviders()
+
+    override fun updateProvider(type: Provider.Type, name: String): CompletableDeferred<Unit> = backend.updateProvider(type, name)
+
+    override fun subscribeLogcat(): ReceiveChannel<LogMessage> = backend.subscribeLogcat()
+
+    override fun unsubscribeLogcat() = backend.unsubscribeLogcat()
+
+    override fun setCustomUserAgent(userAgent: String) = backend.setCustomUserAgent(userAgent)
+
+    override fun setAgeSecretKey(key: String) = backend.setAgeSecretKey(key)
+
+    override fun genX25519KeyPair(): Pair<String, String>? = backend.genX25519KeyPair()
+
+    override fun genHybridKeyPair(): AgeKeyPair? = backend.genHybridKeyPair()
+
+    override fun genAgeKey(): AgeKeyPair? = backend.genAgeKey()
+
+    override fun agePublicKey(secretKey: String): String? = backend.agePublicKey(secretKey)
+
+    override fun toPublicKeys(secretKeys: List<String>): List<String>? = backend.toPublicKeys(secretKeys)
+
+    override fun verifySecretKeys(secretKeys: List<String>): Boolean = backend.verifySecretKeys(secretKeys)
+
+    override fun verifyPublicKeys(publicKeys: List<String>): Boolean = backend.verifyPublicKeys(publicKeys)
+
+    fun queryConnectionsRawJson(): String =
+        if (ClashEngines.current === MihomoClashEngine) MihomoClashEngine.queryConnectionsRawJson()
+        else ClashJson.encodeToString(ConnectionSnapshot.serializer(), queryConnections())
+
+    fun queryConnectionsOverviewRawJson(): String =
+        if (ClashEngines.current === MihomoClashEngine) MihomoClashEngine.queryConnectionsOverviewRawJson()
+        else ClashJson.encodeToString(ConnectionOverviewSnapshot.serializer(), queryConnectionsOverview())
+
+    fun queryRulesRawJson(): String =
+        if (ClashEngines.current === MihomoClashEngine) MihomoClashEngine.queryRulesRawJson()
+        else ClashJson.encodeToString(ListSerializer(RuntimeRule.serializer()), queryRules())
+
+    fun queryProvidersRawJson(): String =
+        if (ClashEngines.current === MihomoClashEngine) MihomoClashEngine.queryProvidersRawJson()
+        else ClashJson.encodeToString(ListSerializer(Provider.serializer()), queryProviders())
+
+    fun convertMrsToText(filePath: String): String? =
+        if (ClashEngines.current === MihomoClashEngine) MihomoClashEngine.convertMrsToText(filePath) else null
 }

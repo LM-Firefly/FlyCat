@@ -65,6 +65,9 @@ val lineAbis = if (mmkvLine64) mmkv64Abis else setOf("armeabi-v7a", "x86")
 val lineSplitAbis = packagingAbiList.filter { it in lineAbis }
 val lineNativeAbis = appAbiList.filter { it in lineAbis }
 val projectApplicationId = providers.gradleProperty("project.applicationId").orElse(providers.gradleProperty("project.namespace.base")).get()
+// 内置内核类型与对应库名：Concord 通道内置 libconcord.so，其余内置 libmihomo.so。
+val kernelKind = providers.gradleProperty("kernel.kind").getOrElse("mihomo")
+val kernelLibraryName = if (kernelKind == "concord") "libconcord.so" else "libmihomo.so"
 val updateRepository = providers.gradleProperty("update.repository").orNull
     ?.trim()?.ifEmpty { null } ?: "LM-Firefly/FlyCat"
 val updateSource = providers.gradleProperty("update.source").orNull
@@ -165,6 +168,14 @@ fun resolveMihomoBuildInfo(rootDir: File): MihomoBuildInfo {
 }
 
 val mihomoBuildInfo = resolveMihomoBuildInfo(rootProject.projectDir)
+// Concord 通道必须携带 Concord 的版本戳，否则关于页会把 mihomo 的版本显示成内核版本。
+if (kernelKind == "concord") {
+    check(mihomoBuildInfo.branch.equals("Concord", ignoreCase = true)) {
+        "Concord channel requires a Concord core version stamp, found " +
+            "'${mihomoBuildInfo.branch}-${mihomoBuildInfo.commit}'. " +
+            "Run scripts/sync-kernel.sh concord and scripts/native-build.main.kts --concord first."
+    }
+}
 
 android {
     namespace = providers.gradleProperty("project.namespace.base").get()
@@ -186,6 +197,8 @@ android {
         buildConfigField("String", "CORE_BRANCH", "\"${escapeBuildConfigString(mihomoBuildInfo.branch)}\"")
         buildConfigField("String", "CORE_COMMIT", "\"${escapeBuildConfigString(mihomoBuildInfo.commit)}\"")
         buildConfigField("String", "CORE_VERSION", "\"${escapeBuildConfigString(mihomoBuildInfo.displayVersion)}\"")
+        // 通道内置内核类型：Concord 通道的 APK 内置 libconcord.so。
+        buildConfigField("String", "KERNEL_KIND", "\"${escapeBuildConfigString(kernelKind)}\"")
         // 合包（universal32/64）的内容由 ndk.abiFilters 收窄到本线 ABI；split 由自身过滤器收窄。
         // 注意 AGP 禁止 abiFilters 与 splits 过滤器在“无合包输出”（isUniversalApk=false）时并存 （报 Conflicting configuration），故仅在产合包时设置；纯 split 构建无需 abiFilters。
         if (buildAllAbis || withExtension) {
@@ -369,7 +382,7 @@ android {
                     }.toSet(),
                 )
                 universalAbis.set(appAbiList)
-                requiredNativePatterns.set(listOf("libmihomo.so", "liboverride.so", "libmmkv.so"))
+                requiredNativePatterns.set(listOf(kernelLibraryName, "liboverride.so", "libmmkv.so"))
                 applicationId.set(projectApplicationId)
                 versionCode.set(appVersionCode.toString())
                 versionName.set(appVersionName)

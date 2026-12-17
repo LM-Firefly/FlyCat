@@ -180,8 +180,8 @@ fun AboutScreen(navigator: Navigator) {
                         title = FlyTxt.AppSettings.Network.UpdateChannelTitle,
                         summary = FlyTxt.AppSettings.Network.UpdateChannelSummary,
                         currentValue = updateUiState.source,
-                        items = listOf(FlyTxt.AppSettings.Network.UpdateChannelStable, FlyTxt.AppSettings.Network.UpdateChannelPre, FlyTxt.AppSettings.Network.UpdateChannelSmart),
-                        values = listOf(UpdateSource.Latest, UpdateSource.Prerelease, UpdateSource.Smart),
+                        items = listOf(FlyTxt.AppSettings.Network.UpdateChannelStable, FlyTxt.AppSettings.Network.UpdateChannelPre, FlyTxt.AppSettings.Network.UpdateChannelSmart, FlyTxt.AppSettings.Network.UpdateChannelConcord),
+                        values = listOf(UpdateSource.Latest, UpdateSource.Prerelease, UpdateSource.Smart, UpdateSource.Concord),
                         onValueChange = updateViewModel::setSource,
                     )
                     ArrowPreference(
