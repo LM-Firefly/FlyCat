@@ -25,6 +25,7 @@ import android.content.Context
 import com.github.lmfirefly.flycat.core.Clash
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.LogMessageCodec
@@ -33,6 +34,7 @@ import com.github.lmfirefly.flycat.core.model.ProviderList
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.AppForegroundState
@@ -120,6 +122,30 @@ class ClashGateway(
         localCall = { withContext(Dispatchers.IO) { Clash.queryConnectionsOverview() } },
         rootCall = { withContext(Dispatchers.IO) { RootTunController.queryConnectionsOverview(appContext) } },
         remoteCall = { remote.queryConnectionsOverview() },
+    )
+
+    override suspend fun drainClosedConnections(): List<ConnectionInfo> = dispatchSuspend(
+        localCall = { withContext(Dispatchers.IO) { Clash.drainClosedConnections() } },
+        rootCall = { withContext(Dispatchers.IO) { RootTunController.drainClosedConnections(appContext) } },
+        remoteCall = { emptyList() },
+    )
+
+    override suspend fun takeUsage(): UsageBatch? = dispatchSuspend(
+        localCall = { withContext(Dispatchers.IO) { Clash.takeUsage() } },
+        rootCall = { withContext(Dispatchers.IO) { RootTunController.takeUsage(appContext) } },
+        remoteCall = { null },
+    )
+
+    override suspend fun ackUsage(id: Long) = dispatchSuspend(
+        localCall = { withContext(Dispatchers.IO) { Clash.ackUsage(id) } },
+        rootCall = { withContext(Dispatchers.IO) { RootTunController.ackUsage(appContext, id) } },
+        remoteCall = {},
+    )
+
+    override suspend fun stopUsage() = dispatchSuspend(
+        localCall = { withContext(Dispatchers.IO) { Clash.stopUsage() } },
+        rootCall = { withContext(Dispatchers.IO) { RootTunController.stopUsage(appContext) } },
+        remoteCall = {},
     )
 
     override suspend fun queryRules(): List<RuntimeRule> = dispatchSuspend(

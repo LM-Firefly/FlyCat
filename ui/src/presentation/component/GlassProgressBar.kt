@@ -35,25 +35,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.lmfirefly.flycat.presentation.component.card.glassCardSurface
 import com.github.lmfirefly.flycat.presentation.theme.themeEdgeStroke
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-fun GlassProgressBar(progress: Float, modifier: Modifier = Modifier) {
+fun GlassProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 8.dp,
+    color: Color = MiuixTheme.colorScheme.primary,
+) {
     val boundedProgress = progress.coerceIn(0f, 1f)
     val colorScheme = MiuixTheme.colorScheme
     val shape = remember { RoundedCornerShape(50) }
     val selected = boundedProgress > 0f
     Box(
-        modifier = modifier.fillMaxWidth().height(8.dp).clip(shape)
+        modifier = modifier.fillMaxWidth().height(height).clip(shape)
             .semantics { progressBarRangeInfo = ProgressBarRangeInfo(boundedProgress, 0f..1f) }
             .glassCardSurface(shape = shape, fallbackColor = colorScheme.secondaryVariant.copy(alpha = 0.24f))
-            .themeEdgeStroke(shape = shape, tint = colorScheme.primary.takeIf { selected }, emphasized = selected),
+            .themeEdgeStroke(shape = shape, tint = color.takeIf { selected }, emphasized = selected),
     ) {
         if (selected) {
-            Box(modifier = Modifier.fillMaxWidth(boundedProgress).fillMaxHeight().background(colorScheme.primary.copy(alpha = 0.55f)),)
+            Box(modifier = Modifier.fillMaxWidth(boundedProgress).fillMaxHeight().background(color.copy(alpha = 0.55f)))
         }
     }
 }

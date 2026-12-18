@@ -3478,6 +3478,37 @@ public object FlyTxt {
             @androidx.compose.runtime.Composable
             public fun Week(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.TimeRange.Week else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.TimeRange.Week, *args)
         }
+        public object Period {
+            public val Day: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Period.Day
+            @androidx.compose.runtime.Composable
+            public fun Day(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Period.Day else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Period.Day, *args)
+            public val Week: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Period.Week
+            @androidx.compose.runtime.Composable
+            public fun Week(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Period.Week else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Period.Week, *args)
+            public val Month: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Period.Month
+            @androidx.compose.runtime.Composable
+            public fun Month(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Period.Month else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Period.Month, *args)
+        }
+        public object Range {
+            public val Today: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Range.Today
+            @androidx.compose.runtime.Composable
+            public fun Today(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Range.Today else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Range.Today, *args)
+            public val Yesterday: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Range.Yesterday
+            @androidx.compose.runtime.Composable
+            public fun Yesterday(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Range.Yesterday else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Range.Yesterday, *args)
+            public val ThisWeek: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Range.ThisWeek
+            @androidx.compose.runtime.Composable
+            public fun ThisWeek(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Range.ThisWeek else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Range.ThisWeek, *args)
+            public val LastWeek: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Range.LastWeek
+            @androidx.compose.runtime.Composable
+            public fun LastWeek(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Range.LastWeek else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Range.LastWeek, *args)
+            public val ThisMonth: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Range.ThisMonth
+            @androidx.compose.runtime.Composable
+            public fun ThisMonth(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Range.ThisMonth else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Range.ThisMonth, *args)
+            public val LastMonth: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Range.LastMonth
+            @androidx.compose.runtime.Composable
+            public fun LastMonth(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Range.LastMonth else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Range.LastMonth, *args)
+        }
         public object Summary {
             public val TodayTraffic: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Summary.TodayTraffic
             @androidx.compose.runtime.Composable
@@ -3523,6 +3554,15 @@ public object FlyTxt {
             public val EmptyApps: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Section.EmptyApps
             @androidx.compose.runtime.Composable
             public fun EmptyApps(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Section.EmptyApps else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Section.EmptyApps, *args)
+            public val RouteTraffic: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Section.RouteTraffic
+            @androidx.compose.runtime.Composable
+            public fun RouteTraffic(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Section.RouteTraffic else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Section.RouteTraffic, *args)
+            public val DomainTraffic: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Section.DomainTraffic
+            @androidx.compose.runtime.Composable
+            public fun DomainTraffic(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Section.DomainTraffic else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Section.DomainTraffic, *args)
+            public val LargestShown: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Section.LargestShown
+            @androidx.compose.runtime.Composable
+            public fun LargestShown(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Section.LargestShown else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Section.LargestShown, *args)
         }
         public object Metric {
             public val Download: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Metric.Download

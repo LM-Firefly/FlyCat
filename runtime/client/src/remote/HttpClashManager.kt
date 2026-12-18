@@ -23,6 +23,7 @@ package com.github.lmfirefly.flycat.runtime.client.remote
 
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.Provider
@@ -34,6 +35,7 @@ import com.github.lmfirefly.flycat.core.model.proxy.Proxy
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
 import com.github.lmfirefly.flycat.core.model.traffic.encodeTrafficValue
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.HttpClientProfile
 import com.github.lmfirefly.flycat.core.util.createHttpClient
@@ -189,6 +191,14 @@ class HttpClashManager(
     }.getOrNull()
 
     override suspend fun queryConnections(): ConnectionSnapshot = withContext(Dispatchers.IO) { fetchConnections() }
+
+    override suspend fun drainClosedConnections(): List<ConnectionInfo> = emptyList()
+
+    override suspend fun takeUsage(): UsageBatch? = null
+
+    override suspend fun ackUsage(id: Long) = Unit
+
+    override suspend fun stopUsage() = Unit
 
     override suspend fun queryConnectionsOverview(): ConnectionOverviewSnapshot = withContext(Dispatchers.IO) {
         val snapshot = fetchConnections()

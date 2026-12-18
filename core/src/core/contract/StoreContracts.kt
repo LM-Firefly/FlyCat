@@ -31,10 +31,10 @@ import com.github.lmfirefly.flycat.core.model.UpdateProvidersResult
 import com.github.lmfirefly.flycat.core.model.UpdateSource
 import com.github.lmfirefly.flycat.core.model.backup.BackupRestoreStrategy
 import com.github.lmfirefly.flycat.core.model.profile.LinkOpenMode
-import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficUsage
-import com.github.lmfirefly.flycat.core.model.traffic.DailyTraffic
-import com.github.lmfirefly.flycat.core.model.traffic.StatisticsTimeRange
-import com.github.lmfirefly.flycat.core.model.traffic.TimeSlotTraffic
+import com.github.lmfirefly.flycat.core.model.traffic.UsageDimension
+import com.github.lmfirefly.flycat.core.model.traffic.UsageItem
+import com.github.lmfirefly.flycat.core.model.traffic.UsageRank
+import com.github.lmfirefly.flycat.core.model.traffic.UsageSum
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -71,10 +71,35 @@ interface AppLogSettings {
 
 /** Read/write contract for traffic statistics. */
 interface TrafficStatisticsRepository {
-    fun getAppUsagesFlow(range: StatisticsTimeRange): Flow<List<AppTrafficUsage>>
-    fun getTimeSlotTrafficFlow(range: StatisticsTimeRange): Flow<List<TimeSlotTraffic>>
-    fun getDailyTrafficFlow(range: StatisticsTimeRange): Flow<List<DailyTraffic>>
-    suspend fun getAppUsagesSorted(range: StatisticsTimeRange): List<AppTrafficUsage>
+    /** 台账里是否已有任何记录（用于「未开启/无数据」空状态）。 */
+    fun recordedFlow(): Flow<Boolean>
+
+    /** 某天 24 小时的柱状图数据。 */
+    fun hourSumsFlow(day: Long): Flow<Map<Int, UsageSum>>
+
+    /** 区间内按天的柱状图数据。 */
+    fun daySumsFlow(from: Long, to: Long): Flow<Map<Long, UsageSum>>
+
+    fun sumRangeFlow(from: Long, to: Long): Flow<UsageSum>
+
+    /** 单个维度名字（应用/域名/节点）内的汇总。 */
+    fun itemSumFlow(item: UsageItem, from: Long, to: Long): Flow<UsageSum>
+
+    /**
+     * 维度排行；[within] 非空时先按该维度筛选（例如「Chrome 之下的域名」）。
+     * [limit] 为 0 表示不限制。
+     */
+    fun rankingFlow(
+        dimension: UsageDimension,
+        from: Long,
+        to: Long,
+        within: UsageItem? = null,
+        limit: Int = 0,
+    ): Flow<List<UsageRank>>
+
+    /** 区间内该维度的去重名字数。 */
+    fun nameCountFlow(dimension: UsageDimension, from: Long, to: Long): Flow<Int>
+
     fun clearAll()
 }
 

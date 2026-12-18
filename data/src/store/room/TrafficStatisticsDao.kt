@@ -24,273 +24,401 @@ package com.github.lmfirefly.flycat.data.store.room
 import androidx.room3.Dao
 import androidx.room3.Query
 import androidx.room3.Transaction
-import com.github.lmfirefly.flycat.core.model.traffic.AppRouteTrafficUsage
-import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficUsage
-import com.github.lmfirefly.flycat.core.model.traffic.DailyTraffic
-import com.github.lmfirefly.flycat.core.model.traffic.TimeSlotTraffic
 import kotlinx.coroutines.flow.Flow
 
 /**
- * 用于流量统计的房间数据访问对象。
- * 声明为抽象类（而非接口），以便先插入后持久化的逻辑能存在于具体的 `@Transaction` 方法中，这些方法将调用生成的查询/上插原语。
- * 写入模型——进入SQL循环前，增量数据在内存中通过复合主键进行预合并，然后通过Room的`@Upsert`（`INSERT … ON CONFLICT DO UPDATE`）写入。
+ * 流量用量台账的读写入口。
+ *
+ * 写入：原始样本按「应用 × 域名 × 主机名 × 节点 × 直连」聚合进 `usage_record`，同时累加进
+ * `usage_hour`（柱状图只扫小时表）。`usage_mark` 记录已入库的 usage 批次 id：进程在
+ * ack 前退出时，同一批次再次到达会被跳过，不会重复计数。
+ *
+ * 读取：任意维度排行都只是对 `usage_record` 的 `GROUP BY`，其余维度作为 `WHERE` 条件，
+ * 因此「某应用下的域名/节点」「某域名下的应用/主机名」等交叉筛选都不需要额外的表。
  */
 @Dao
 abstract class TrafficStatisticsDao {
-    // 区域写入（更新插入）
-    /**
-     * 在单个事务中记录一批应用与路由的增量变更。
-     * 增量在内存中根据组合主键预先合并，然后才执行SQL，从而避免单批次内对相同单元格的重复调用。
-     * 合并后的行通过 `@Upsert`（INSERT … ON CONFLICT DO UPDATE）写入。
-     * 两个增量均 `<= 0` 的记录将被跳过（调用方已过滤，但保留此防护检查）。
-     */
+    // ── 写入 ────────────────────────────────────────────────────────────────
+
     @Transaction
-    open suspend fun recordBatch(
-        appDeltas: List<AppTrafficDelta>,
-        routeDeltas: List<RouteTrafficDelta>,
+    open suspend fun ingest(
+        batchId: Long,
+        samples: List<UsageSampleDelta>,
+        identities: List<AppIdentityDelta>,
     ) {
-        // --- 合并前应用变更（按 dateMillis, appKey, slotIndex）---
-        val mergedApp = LinkedHashMap<AppKey, AppTrafficDailyEntity>()
-        for (delta in appDeltas) {
-            if (delta.uploadDelta <= 0L && delta.downloadDelta <= 0L) continue
-            val key = AppKey(delta.dateMillis, delta.appKey, delta.slotIndex)
-            val existing = mergedApp[key]
-            if (existing == null) {
-                mergedApp[key] = AppTrafficDailyEntity(
-                    dateMillis = delta.dateMillis,
-                    appKey = delta.appKey,
-                    slotIndex = delta.slotIndex,
-                    packageName = delta.packageName,
-                    appName = delta.appName,
-                    totalUpload = delta.uploadDelta,
-                    totalDownload = delta.downloadDelta,
-                    lastActiveAt = delta.lastActiveAt,
-                )
-            } else {
-                mergedApp[key] = existing.copy(
-                    totalUpload = existing.totalUpload + delta.uploadDelta,
-                    totalDownload = existing.totalDownload + delta.downloadDelta,
-                    packageName = existing.packageName ?: delta.packageName,
-                    appName = if (existing.appName.isNotBlank()) existing.appName else delta.appName,
-                    lastActiveAt = maxOf(existing.lastActiveAt, delta.lastActiveAt),
-                )
-            }
+        if (batchId != 0L && getMark(BATCH_MARK) == batchId) return
+        for (sample in samples) {
+            if (sample.upload <= 0L && sample.download <= 0L) continue
+            upsertHour(sample.dateMillis, sample.hour, sample.direct, sample.upload, sample.download)
+            upsertRecord(
+                dateMillis = sample.dateMillis,
+                appKey = sample.appKey,
+                domain = sample.domain,
+                host = sample.host,
+                node = sample.node,
+                direct = sample.direct,
+                upload = sample.upload,
+                download = sample.download,
+            )
         }
-        // --- 合并路由差异按 (dateMillis, appKey, routeKey, slotIndex) ---
-        val mergedRoute = LinkedHashMap<RouteKey, RouteTrafficDailyEntity>()
-        for (delta in routeDeltas) {
-            if (delta.uploadDelta <= 0L && delta.downloadDelta <= 0L) continue
-            val key = RouteKey(delta.dateMillis, delta.appKey, delta.routeKey, delta.slotIndex)
-            val existing = mergedRoute[key]
-            if (existing == null) {
-                mergedRoute[key] = RouteTrafficDailyEntity(
-                    dateMillis = delta.dateMillis,
-                    appKey = delta.appKey,
-                    routeKey = delta.routeKey,
-                    slotIndex = delta.slotIndex,
-                    routeLabel = delta.routeLabel,
-                    totalUpload = delta.uploadDelta,
-                    totalDownload = delta.downloadDelta,
-                    lastActiveAt = delta.lastActiveAt,
-                )
-            } else {
-                mergedRoute[key] = existing.copy(
-                    totalUpload = existing.totalUpload + delta.uploadDelta,
-                    totalDownload = existing.totalDownload + delta.downloadDelta,
-                    routeLabel = if (existing.routeLabel.isNotBlank()) existing.routeLabel else delta.routeLabel,
-                    lastActiveAt = maxOf(existing.lastActiveAt, delta.lastActiveAt),
-                )
-            }
+        for (identity in identities) {
+            upsertIdentity(identity.appKey, identity.packageName, identity.appName, identity.lastActiveAt)
         }
-        if (mergedApp.isNotEmpty()) upsertApp(mergedApp.values.toList())
-        if (mergedRoute.isNotEmpty()) upsertRoute(mergedRoute.values.toList())
+        if (batchId != 0L) setMark(BATCH_MARK, batchId)
     }
-    // 带累加的更新插入：冲突时将增量添加到现有总数，而非替换。
+
     @Query(
         """
-        INSERT INTO app_traffic_daily (date_millis, app_key, slot_index, package_name, app_name, total_upload, total_download, last_active_at)
-        VALUES (:dateMillis, :appKey, :slotIndex, :packageName, :appName, :totalUpload, :totalDownload, :lastActiveAt)
-        ON CONFLICT (date_millis, app_key, slot_index)
+        INSERT INTO usage_hour (date_millis, hour, direct, upload, download)
+        VALUES (:dateMillis, :hour, :direct, :upload, :download)
+        ON CONFLICT (date_millis, hour, direct)
+        DO UPDATE SET upload = upload + excluded.upload, download = download + excluded.download
+        """
+    )
+    protected abstract suspend fun upsertHour(dateMillis: Long, hour: Int, direct: Boolean, upload: Long, download: Long)
+
+    @Query(
+        """
+        INSERT INTO usage_record (date_millis, app_key, domain, host, node, direct, upload, download)
+        VALUES (:dateMillis, :appKey, :domain, :host, :node, :direct, :upload, :download)
+        ON CONFLICT (date_millis, app_key, domain, host, node, direct)
+        DO UPDATE SET upload = upload + excluded.upload, download = download + excluded.download
+        """
+    )
+    protected abstract suspend fun upsertRecord(
+        dateMillis: Long,
+        appKey: String,
+        domain: String,
+        host: String,
+        node: String,
+        direct: Boolean,
+        upload: Long,
+        download: Long,
+    )
+
+    @Query(
+        """
+        INSERT INTO app_identity (app_key, package_name, app_name, last_active_at)
+        VALUES (:appKey, :packageName, :appName, :lastActiveAt)
+        ON CONFLICT (app_key)
         DO UPDATE SET
-            total_upload = total_upload + excluded.total_upload,
-            total_download = total_download + excluded.total_download,
             package_name = COALESCE(excluded.package_name, package_name),
-            app_name = CASE WHEN app_name = '' THEN excluded.app_name ELSE app_name END,
+            app_name = CASE WHEN excluded.app_name = '' THEN app_name ELSE excluded.app_name END,
             last_active_at = MAX(last_active_at, excluded.last_active_at)
         """
     )
-    protected abstract suspend fun upsertOneApp(
-        dateMillis: Long,
-        appKey: String,
-        slotIndex: Int,
-        packageName: String?,
-        appName: String,
-        totalUpload: Long,
-        totalDownload: Long,
-        lastActiveAt: Long,
-    )
-    @Query(
-        """
-        INSERT INTO route_traffic_daily (date_millis, app_key, route_key, slot_index, route_label, total_upload, total_download, last_active_at)
-        VALUES (:dateMillis, :appKey, :routeKey, :slotIndex, :routeLabel, :totalUpload, :totalDownload, :lastActiveAt)
-        ON CONFLICT (date_millis, app_key, route_key, slot_index)
-        DO UPDATE SET
-            total_upload = total_upload + excluded.total_upload,
-            total_download = total_download + excluded.total_download,
-            route_label = CASE WHEN route_label = '' THEN excluded.route_label ELSE route_label END,
-            last_active_at = MAX(last_active_at, excluded.last_active_at)
-        """
-    )
-    protected abstract suspend fun upsertOneRoute(
-        dateMillis: Long,
-        appKey: String,
-        routeKey: String,
-        slotIndex: Int,
-        routeLabel: String,
-        totalUpload: Long,
-        totalDownload: Long,
-        lastActiveAt: Long,
-    )
+    protected abstract suspend fun upsertIdentity(appKey: String, packageName: String?, appName: String, lastActiveAt: Long)
 
-    private suspend fun upsertApp(entities: List<AppTrafficDailyEntity>) {
-        for (e in entities) {
-            upsertOneApp(e.dateMillis, e.appKey, e.slotIndex, e.packageName, e.appName, e.totalUpload, e.totalDownload, e.lastActiveAt)
-        }
-    }
+    @Query("SELECT value FROM usage_mark WHERE name = :name")
+    protected abstract suspend fun getMark(name: String): Long?
 
-    private suspend fun upsertRoute(entities: List<RouteTrafficDailyEntity>) {
-        for (e in entities) {
-            upsertOneRoute(e.dateMillis, e.appKey, e.routeKey, e.slotIndex, e.routeLabel, e.totalUpload, e.totalDownload, e.lastActiveAt)
-        }
-    }
+    @Query("INSERT INTO usage_mark (name, value) VALUES (:name, :value) ON CONFLICT(name) DO UPDATE SET value = excluded.value")
+    protected abstract suspend fun setMark(name: String, value: Long)
 
-    /** 复合键，用于预合并应用差异。 */
-    private data class AppKey(val dateMillis: Long, val appKey: String, val slotIndex: Int)
-
-    /** 用于预合并路由增量的组合键。*/
-    private data class RouteKey(val dateMillis: Long, val appKey: String, val routeKey: String, val slotIndex: Int)
-
-    // 结束区域
-
-    // 区域读数（汇总）
-
-    /**
-     * 在`[cutoffMillis, +inf)`区间内进行反应式的每应用聚合，结果求和并排序。
-     * 未归因分类（`app_key = 'system:unattributed'`，[com.github.lmfirefly.flycat.data.model.TrafficStatisticsBuckets.UNATTRIBUTED_APP_KEY]）无论其总量如何，始终排在最后；其他所有应用按总字节数降序排列。
-     * `app_name`/`package_name`通过SQLite的单个`max()`裸列规则从最新行中获取（`MAX(last_active_at)`选择获胜行的裸列）。
-     */
-    @Query(
-        """
-        SELECT app_key AS appKey,
-               package_name AS packageName,
-               app_name AS appName,
-               SUM(total_upload) AS totalUpload,
-               SUM(total_download) AS totalDownload,
-               MAX(last_active_at) AS lastActiveAt
-        FROM app_traffic_daily
-        WHERE date_millis >= :cutoffMillis
-        GROUP BY app_key
-        ORDER BY (app_key = 'system:unattributed') ASC,
-                 (SUM(total_upload) + SUM(total_download)) DESC
-        """
-    )
-    abstract fun getAppUsagesFlow(cutoffMillis: Long): Flow<List<AppTrafficUsage>>
+    // ── 汇总 ────────────────────────────────────────────────────────────────
 
     @Query(
         """
-        SELECT slot_index AS slotIndex,
-               SUM(total_upload) AS totalUpload,
-               SUM(total_download) AS totalDownload
-        FROM app_traffic_daily
-        WHERE date_millis >= :cutoffMillis
-        GROUP BY slot_index
-        ORDER BY slot_index ASC
+        SELECT direct AS direct, SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE date_millis BETWEEN :from AND :to
+        GROUP BY direct
         """
     )
-    abstract fun getTimeSlotTrafficFlow(cutoffMillis: Long): Flow<List<TimeSlotTraffic>>
+    abstract fun sumRangeFlow(from: Long, to: Long): Flow<List<UsageDirectSumRow>>
 
     @Query(
         """
-        SELECT date_millis AS dateMillis,
-               SUM(total_upload) AS totalUpload,
-               SUM(total_download) AS totalDownload
-        FROM app_traffic_daily
-        WHERE date_millis >= :cutoffMillis
-        GROUP BY date_millis
-        ORDER BY date_millis ASC
+        SELECT direct AS direct, SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE app_key = :name AND date_millis BETWEEN :from AND :to
+        GROUP BY direct
         """
     )
-    abstract fun getDailyTrafficFlow(cutoffMillis: Long): Flow<List<DailyTraffic>>
+    abstract fun sumWithinAppFlow(name: String, from: Long, to: Long): Flow<List<UsageDirectSumRow>>
 
-    /** [getAppUsagesFlow] 的单次执行版本，用于保持门面一致性。 */
     @Query(
         """
-        SELECT app_key AS appKey,
-               package_name AS packageName,
-               app_name AS appName,
-               SUM(total_upload) AS totalUpload,
-               SUM(total_download) AS totalDownload,
-               MAX(last_active_at) AS lastActiveAt
-        FROM app_traffic_daily
-        WHERE date_millis >= :cutoffMillis
-        GROUP BY app_key
-        ORDER BY (app_key = 'system:unattributed') ASC,
-                 (SUM(total_upload) + SUM(total_download)) DESC
+        SELECT direct AS direct, SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE domain = :name AND date_millis BETWEEN :from AND :to
+        GROUP BY direct
         """
     )
-    abstract suspend fun getAppUsagesSorted(cutoffMillis: Long): List<AppTrafficUsage>
+    abstract fun sumWithinDomainFlow(name: String, from: Long, to: Long): Flow<List<UsageDirectSumRow>>
 
-    /**
-     * 对单个应用在 `[cutoffMillis, +inf)` 区间内的按路由聚合，按总字节数降序、最近访问时间降序排列。
-     * `route_label` 取自最近一行数据（遵循 SQLite 单 `max()` 裸列规则）。
-     */
     @Query(
         """
-        SELECT app_key AS appKey,
-               route_key AS routeKey,
-               route_label AS routeLabel,
-               SUM(total_upload) AS totalUpload,
-               SUM(total_download) AS totalDownload,
-               MAX(last_active_at) AS lastActiveAt
-        FROM route_traffic_daily
-        WHERE app_key = :appKey AND date_millis >= :cutoffMillis
-        GROUP BY route_key
-        ORDER BY (SUM(total_upload) + SUM(total_download)) DESC,
-                 MAX(last_active_at) DESC
+        SELECT direct AS direct, SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE node = :name AND date_millis BETWEEN :from AND :to
+        GROUP BY direct
         """
     )
-    abstract suspend fun getAppRouteUsages(
-        appKey: String,
-        cutoffMillis: Long,
-    ): List<AppRouteTrafficUsage>
+    abstract fun sumWithinNodeFlow(name: String, from: Long, to: Long): Flow<List<UsageDirectSumRow>>
 
-    // 结束区域
+    /** 当日小时柱状图。 */
+    @Query(
+        """
+        SELECT hour AS hour, direct AS direct, SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_hour
+        WHERE date_millis = :day
+        GROUP BY hour, direct
+        """
+    )
+    abstract fun hourSumsFlow(day: Long): Flow<List<UsageHourSumRow>>
 
-    // 区域保留与清除
+    /** 区间内按天柱状图（只扫小时表）。 */
+    @Query(
+        """
+        SELECT date_millis AS dateMillis, direct AS direct, SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_hour
+        WHERE date_millis BETWEEN :from AND :to
+        GROUP BY date_millis, direct
+        """
+    )
+    abstract fun daySumsFlow(from: Long, to: Long): Flow<List<UsageDaySumRow>>
+
+    @Query("SELECT COUNT(*) FROM usage_hour")
+    abstract fun recordedFlow(): Flow<Int>
+
+    // ── 排行 ────────────────────────────────────────────────────────────────
+
+    @Query(
+        """
+        SELECT r.app_key AS name,
+               MAX(i.package_name) AS packageName,
+               MAX(i.app_name) AS appName,
+               MAX(r.direct) AS direct,
+               SUM(r.upload) AS upload,
+               SUM(r.download) AS download
+        FROM usage_record r
+        LEFT JOIN app_identity i ON i.app_key = r.app_key
+        WHERE r.date_millis BETWEEN :from AND :to
+        GROUP BY r.app_key
+        ORDER BY (r.app_key = '') ASC, (SUM(r.upload) + SUM(r.download)) DESC, r.app_key ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankAppFlow(from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT domain AS name, '' AS packageName, '' AS appName, MAX(direct) AS direct,
+               SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE domain <> '' AND date_millis BETWEEN :from AND :to
+        GROUP BY domain
+        ORDER BY (SUM(upload) + SUM(download)) DESC, domain ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankDomainFlow(from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT node AS name, '' AS packageName, '' AS appName, MAX(direct) AS direct,
+               SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE node <> '' AND date_millis BETWEEN :from AND :to
+        GROUP BY node
+        ORDER BY (SUM(upload) + SUM(download)) DESC, node ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankNodeFlow(from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT r.app_key AS name,
+               MAX(i.package_name) AS packageName,
+               MAX(i.app_name) AS appName,
+               MAX(r.direct) AS direct,
+               SUM(r.upload) AS upload,
+               SUM(r.download) AS download
+        FROM usage_record r
+        LEFT JOIN app_identity i ON i.app_key = r.app_key
+        WHERE r.domain = :domain AND r.date_millis BETWEEN :from AND :to
+        GROUP BY r.app_key
+        ORDER BY (r.app_key = '') ASC, (SUM(r.upload) + SUM(r.download)) DESC, r.app_key ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankAppWithinDomainFlow(domain: String, from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT r.app_key AS name,
+               MAX(i.package_name) AS packageName,
+               MAX(i.app_name) AS appName,
+               MAX(r.direct) AS direct,
+               SUM(r.upload) AS upload,
+               SUM(r.download) AS download
+        FROM usage_record r
+        LEFT JOIN app_identity i ON i.app_key = r.app_key
+        WHERE r.node = :node AND r.date_millis BETWEEN :from AND :to
+        GROUP BY r.app_key
+        ORDER BY (r.app_key = '') ASC, (SUM(r.upload) + SUM(r.download)) DESC, r.app_key ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankAppWithinNodeFlow(node: String, from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT domain AS name, '' AS packageName, '' AS appName, MAX(direct) AS direct,
+               SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE app_key = :appKey AND domain <> '' AND date_millis BETWEEN :from AND :to
+        GROUP BY domain
+        ORDER BY (SUM(upload) + SUM(download)) DESC, domain ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankDomainWithinAppFlow(appKey: String, from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT domain AS name, '' AS packageName, '' AS appName, MAX(direct) AS direct,
+               SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE node = :node AND domain <> '' AND date_millis BETWEEN :from AND :to
+        GROUP BY domain
+        ORDER BY (SUM(upload) + SUM(download)) DESC, domain ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankDomainWithinNodeFlow(node: String, from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT node AS name, '' AS packageName, '' AS appName, MAX(direct) AS direct,
+               SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE app_key = :appKey AND node <> '' AND date_millis BETWEEN :from AND :to
+        GROUP BY node
+        ORDER BY (SUM(upload) + SUM(download)) DESC, node ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankNodeWithinAppFlow(appKey: String, from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT node AS name, '' AS packageName, '' AS appName, MAX(direct) AS direct,
+               SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE domain = :domain AND node <> '' AND date_millis BETWEEN :from AND :to
+        GROUP BY node
+        ORDER BY (SUM(upload) + SUM(download)) DESC, node ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankNodeWithinDomainFlow(domain: String, from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    @Query(
+        """
+        SELECT host AS name, '' AS packageName, '' AS appName, MAX(direct) AS direct,
+               SUM(upload) AS upload, SUM(download) AS download
+        FROM usage_record
+        WHERE domain = :domain AND host <> '' AND date_millis BETWEEN :from AND :to
+        GROUP BY host
+        ORDER BY (SUM(upload) + SUM(download)) DESC, host ASC
+        LIMIT :limit
+        """
+    )
+    abstract fun rankHostWithinDomainFlow(domain: String, from: Long, to: Long, limit: Int): Flow<List<UsageRankRow>>
+
+    // ── 去重计数（用于「全部 xxx N >」） ─────────────────────────────────────
+
+    @Query("SELECT COUNT(DISTINCT app_key) FROM usage_record WHERE date_millis BETWEEN :from AND :to")
+    abstract fun appCountFlow(from: Long, to: Long): Flow<Int>
+
+    @Query("SELECT COUNT(DISTINCT domain) FROM usage_record WHERE domain <> '' AND date_millis BETWEEN :from AND :to")
+    abstract fun domainCountFlow(from: Long, to: Long): Flow<Int>
+
+    @Query("SELECT COUNT(DISTINCT node) FROM usage_record WHERE node <> '' AND date_millis BETWEEN :from AND :to")
+    abstract fun nodeCountFlow(from: Long, to: Long): Flow<Int>
+
+    // ── 清理 ────────────────────────────────────────────────────────────────
 
     @Transaction
     open suspend fun deleteOlderThan(cutoffMillis: Long) {
-        deleteAppOlderThan(cutoffMillis)
-        deleteRouteOlderThan(cutoffMillis)
+        deleteOldHours(cutoffMillis)
+        deleteOldRecords(cutoffMillis)
     }
 
-    @Query("DELETE FROM app_traffic_daily WHERE date_millis < :cutoffMillis")
-    protected abstract suspend fun deleteAppOlderThan(cutoffMillis: Long): Int
+    @Query("DELETE FROM usage_hour WHERE date_millis < :cutoffMillis")
+    protected abstract suspend fun deleteOldHours(cutoffMillis: Long): Int
 
-    @Query("DELETE FROM route_traffic_daily WHERE date_millis < :cutoffMillis")
-    protected abstract suspend fun deleteRouteOlderThan(cutoffMillis: Long): Int
+    @Query("DELETE FROM usage_record WHERE date_millis < :cutoffMillis")
+    protected abstract suspend fun deleteOldRecords(cutoffMillis: Long): Int
+
+    /** 主机名折叠：把当天 Top [keep] 之外的主机名并入空主机名，字节仍归到应用/域名/节点。 */
+    @Query(
+        """
+        INSERT INTO usage_record (date_millis, app_key, domain, host, node, direct, upload, download)
+        SELECT date_millis, app_key, domain, '', node, direct, SUM(upload), SUM(download)
+        FROM usage_record
+        WHERE date_millis = :day AND host <> '' AND host NOT IN (
+            SELECT host FROM usage_record
+            WHERE date_millis = :day AND host <> ''
+            GROUP BY host
+            ORDER BY SUM(upload + download) DESC, host
+            LIMIT -1 OFFSET :keep
+        )
+        GROUP BY date_millis, app_key, domain, node, direct
+        ON CONFLICT (date_millis, app_key, domain, host, node, direct)
+        DO UPDATE SET upload = upload + excluded.upload, download = download + excluded.download
+        """
+    )
+    protected abstract suspend fun foldHostsInsert(day: Long, keep: Int)
+
+    @Query(
+        """
+        DELETE FROM usage_record
+        WHERE date_millis = :day AND host <> '' AND host NOT IN (
+            SELECT host FROM usage_record
+            WHERE date_millis = :day AND host <> ''
+            GROUP BY host
+            ORDER BY SUM(upload + download) DESC, host
+            LIMIT -1 OFFSET :keep
+        )
+        """
+    )
+    protected abstract suspend fun foldHostsDelete(day: Long, keep: Int)
+
+    @Transaction
+    open suspend fun foldCompletedDay(day: Long, keep: Int) {
+        foldHostsInsert(day, keep)
+        foldHostsDelete(day, keep)
+        setMark(FOLD_MARK, day)
+    }
+
+    suspend fun foldMark(): Long? = getMark(FOLD_MARK)
 
     @Transaction
     open suspend fun clearAll() {
-        clearAllApp()
-        clearAllRoute()
+        clearHours()
+        clearRecords()
+        clearIdentities()
+        clearMarks()
     }
 
-    @Query("DELETE FROM app_traffic_daily")
-    protected abstract suspend fun clearAllApp()
+    @Query("DELETE FROM usage_hour")
+    protected abstract suspend fun clearHours()
 
-    @Query("DELETE FROM route_traffic_daily")
-    protected abstract suspend fun clearAllRoute()
+    @Query("DELETE FROM usage_record")
+    protected abstract suspend fun clearRecords()
 
-    // 结束区域
+    @Query("DELETE FROM app_identity")
+    protected abstract suspend fun clearIdentities()
+
+    @Query("DELETE FROM usage_mark")
+    protected abstract suspend fun clearMarks()
+
+    companion object {
+        const val BATCH_MARK = "batch"
+        const val FOLD_MARK = "foldDay"
+    }
 }
