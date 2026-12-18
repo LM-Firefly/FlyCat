@@ -21,6 +21,7 @@
 
 package com.github.lmfirefly.flycat.presentation.navigation
 
+import com.github.lmfirefly.flycat.core.model.traffic.UsageDimension
 import kotlinx.serialization.Serializable
 
 /**
@@ -75,6 +76,23 @@ sealed interface Route {
 
     @Serializable
     data object TrafficStatistics : Route
+
+    @Serializable
+    data class TrafficUsageAll(
+        val dimension: UsageDimension,
+        val from: Long,
+        val to: Long,
+        val scope: String = "",
+    ) : Route
+
+    @Serializable
+    data class TrafficUsageDetail(
+        val dimension: UsageDimension,
+        val name: String,
+        val from: Long,
+        val to: Long,
+        val scope: String = "",
+    ) : Route
 
     @Serializable
     data object Log : Route

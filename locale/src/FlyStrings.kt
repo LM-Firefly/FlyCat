@@ -1860,6 +1860,21 @@ public data class FlyStrings_TrafficStatistics_TimeRange(
     public val Week: String,
 )
 
+public data class FlyStrings_TrafficStatistics_Period(
+    public val Day: String,
+    public val Week: String,
+    public val Month: String,
+)
+
+public data class FlyStrings_TrafficStatistics_Range(
+    public val Today: String,
+    public val Yesterday: String,
+    public val ThisWeek: String,
+    public val LastWeek: String,
+    public val ThisMonth: String,
+    public val LastMonth: String,
+)
+
 public data class FlyStrings_TrafficStatistics_Summary(
     public val TodayTraffic: String,
     public val WeekTraffic: String,
@@ -1885,6 +1900,9 @@ public data class FlyStrings_TrafficStatistics_Section(
     public val Traffic: String,
     public val PerAppTraffic: String,
     public val EmptyApps: String,
+    public val RouteTraffic: String,
+    public val DomainTraffic: String,
+    public val LargestShown: String,
 )
 
 public data class FlyStrings_TrafficStatistics_Metric(
@@ -1904,6 +1922,8 @@ public data class FlyStrings_TrafficStatistics(
     public val Title: String,
     public val EntrySummary: String,
     public val TimeRange: FlyStrings_TrafficStatistics_TimeRange,
+    public val Period: FlyStrings_TrafficStatistics_Period,
+    public val Range: FlyStrings_TrafficStatistics_Range,
     public val Summary: FlyStrings_TrafficStatistics_Summary,
     public val Donut: FlyStrings_TrafficStatistics_Donut,
     public val Sort: FlyStrings_TrafficStatistics_Sort,

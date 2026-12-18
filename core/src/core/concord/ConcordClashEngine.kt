@@ -46,6 +46,8 @@ import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
 import com.github.lmfirefly.flycat.core.model.traffic.Traffic
 import com.github.lmfirefly.flycat.core.model.traffic.encodeTrafficValue
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatchCodec
 import com.github.lmfirefly.flycat.core.model.tunnel.TunConfig
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.network.parseInetSocketAddress
@@ -83,6 +85,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import timber.log.Timber
 
 /**
  * Concord backend of [ClashEngine].
@@ -104,6 +107,8 @@ object ConcordClashEngine : ClashEngine {
     @Volatile private var connectionSub = 0L
     private val connections = ConcurrentHashMap<Long, JsonObject>()
     private val delays = ConcurrentHashMap<String, Int>()
+    // 已关闭连接（供统计归属）：关闭事件只带 id，这里保留最后一份完整连接信息。
+    private val closedConnections = java.util.concurrent.ConcurrentLinkedQueue<ConnectionInfo>()
 
     private var logChannel: Channel<LogMessage>? = null
     private var logSub = 0L
@@ -187,6 +192,30 @@ object ConcordClashEngine : ClashEngine {
             uploadTotal = trafficTotalUp,
             connections = list,
         )
+    }
+
+    override fun drainClosedConnections(): List<ConnectionInfo> {
+        val drained = mutableListOf<ConnectionInfo>()
+        while (true) {
+            val info = closedConnections.poll() ?: break
+            drained += info
+        }
+        return drained
+    }
+
+    // ── Usage ledger ────────────────────────────────────────────────────────
+
+    override fun takeUsage(): UsageBatch? = runCatching {
+        UsageBatchCodec.decode(call("usage.take").toString())
+    }.onFailure { Timber.w(it, "usage.take failed") }.getOrNull()
+
+    override fun ackUsage(id: Long) {
+        if (id == 0L) return
+        runCatching { call("usage.ack", buildJsonObject { put("id", JsonPrimitive(id)) }) }
+    }
+
+    override fun stopUsage() {
+        runCatching { call("usage.stop") }
     }
 
     override fun queryConnectionsOverview(): ConnectionOverviewSnapshot {
@@ -543,7 +572,11 @@ object ConcordClashEngine : ClashEngine {
         if (trafficSub != 0L) return
         synchronized(trafficLock) {
             if (trafficSub != 0L) return
-            val result = rpc().watch("traffic.watch", buildJsonObject { put("intervalMs", JsonPrimitive(1000)) }) { event ->
+            // changesOnly：空闲时不产生每秒事件，减少后台唤醒；采样仍按 intervalMs 进行。
+            val result = rpc().watch("traffic.watch", buildJsonObject {
+                put("intervalMs", JsonPrimitive(1000))
+                put("changesOnly", JsonPrimitive(true))
+            }) { event ->
                 val sample = event.jsonObject
                 trafficUp = sample["up"]?.jsonPrimitive?.longOrNull ?: 0L
                 trafficDown = sample["down"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -591,7 +624,9 @@ object ConcordClashEngine : ClashEngine {
                     )
                 }
                 delta["closed"]?.jsonArray?.forEach { closed ->
-                    closed.jsonPrimitive.longOrNull?.let(connections::remove)
+                    val id = closed.jsonPrimitive.longOrNull ?: return@forEach
+                    val info = connections.remove(id)
+                    if (info != null) closedConnections.add(connectionInfo(info, closed = true))
                 }
             }
             connectionSub = result["sub"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -609,10 +644,19 @@ object ConcordClashEngine : ClashEngine {
             connectionSub = 0L
             connections.clear()
         }
+        // 残留的关闭事件属于上一段运行，不能记到新会话/新配置的统计里。
+        closedConnections.clear()
     }
 
-    private fun connectionInfo(info: JsonObject): ConnectionInfo {
+    /**
+     * [closed] 为 true 表示这是一条已经结束的连接：Concord 的 `closed` 只给 id，
+     * 最终计数在同批 `counters` 中（这里已先合并进 [connections]），而每个连接只会关闭一次，
+     * 因此最终累计值就是本次应上报的增量，供按应用流量统计使用。
+     */
+    private fun connectionInfo(info: JsonObject, closed: Boolean = false): ConnectionInfo {
         val id = info["id"]?.jsonPrimitive?.longOrNull?.toString().orEmpty()
+        val upload = info["upload"]?.jsonPrimitive?.longOrNull ?: 0L
+        val download = info["download"]?.jsonPrimitive?.longOrNull ?: 0L
         val metadata = buildJsonObject {
             put("network", info["network"] ?: JsonPrimitive(""))
             put("type", info["inboundType"] ?: JsonPrimitive(""))
@@ -628,8 +672,10 @@ object ConcordClashEngine : ClashEngine {
         return ConnectionInfo(
             id = id,
             metadata = metadata,
-            upload = info["upload"]?.jsonPrimitive?.longOrNull ?: 0L,
-            download = info["download"]?.jsonPrimitive?.longOrNull ?: 0L,
+            upload = upload,
+            download = download,
+            uploadDelta = if (closed) upload else 0L,
+            downloadDelta = if (closed) download else 0L,
             start = info["start"]?.jsonPrimitive?.longOrNull
                 ?.let { java.time.Instant.ofEpochMilli(it).toString() }
                 .orEmpty(),
@@ -641,7 +687,7 @@ object ConcordClashEngine : ClashEngine {
     }
 
     private fun buildGroup(name: String, sort: ProxySort): ProxyGroup? {
-        val snapshot = call("proxy.groups").jsonObject
+        val snapshot = proxyGroupsSnapshot()
         val group = snapshot["groups"]?.jsonArray?.map { it.jsonObject }?.firstOrNull {
             it["name"]?.jsonPrimitive?.contentOrNull == name
         } ?: return null
@@ -649,7 +695,7 @@ object ConcordClashEngine : ClashEngine {
             .associateBy { it["name"]?.jsonPrimitive?.contentOrNull.orEmpty() }
         val groupNames = snapshot["groups"]?.jsonArray?.map { it.jsonObject }.orEmpty()
             .mapNotNull { it["name"]?.jsonPrimitive?.contentOrNull }.toSet()
-        if (delays.isEmpty()) refreshDelays()
+        refreshDelaysIfStale()
         val members = group["all"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
         val proxies = members.map { member ->
             val node = nodes[member]
@@ -682,7 +728,28 @@ object ConcordClashEngine : ClashEngine {
         )
     }
 
-    private fun refreshDelays() {
+    @Volatile private var delaysRefreshedAt = 0L
+    @Volatile private var groupsSnapshot: JsonObject? = null
+    @Volatile private var groupsSnapshotAt = 0L
+
+    /**
+     * 代理分组快照的短时缓存：一次批量查询/健康检查会对每个分组调用 [buildGroup]，
+     * 每次都拉取完整 `proxy.groups` 会把 RPC 与 JSON 解析放大到分组数量倍。
+     */
+    private fun proxyGroupsSnapshot(maxAgeMs: Long = 1_000): JsonObject {
+        val now = System.currentTimeMillis()
+        groupsSnapshot?.let { if (now - groupsSnapshotAt < maxAgeMs) return it }
+        val snapshot = call("proxy.groups").jsonObject
+        groupsSnapshot = snapshot
+        groupsSnapshotAt = now
+        return snapshot
+    }
+
+    /** 延迟会在内核里变化，代理页每次查询时按 [maxAgeMs] 节流刷新，而不是只在首次填充。 */
+    private fun refreshDelaysIfStale(maxAgeMs: Long = 5_000) {
+        val now = System.currentTimeMillis()
+        if (now - delaysRefreshedAt < maxAgeMs) return
+        delaysRefreshedAt = now
         runCatching {
             val states = call("proxy.states").jsonObject["proxies"]?.jsonArray ?: return
             states.forEach { element ->

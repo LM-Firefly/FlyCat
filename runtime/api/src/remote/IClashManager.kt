@@ -22,12 +22,14 @@
 package com.github.lmfirefly.flycat.runtime.api.remote
 
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.Provider
 import com.github.lmfirefly.flycat.core.model.ProviderList
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 
 interface IClashManager {
@@ -60,6 +62,14 @@ interface IClashManager {
     suspend fun closeConnection(id: String): Boolean
 
     suspend fun closeAllConnections()
+
+    suspend fun drainClosedConnections(): List<ConnectionInfo>
+
+    suspend fun takeUsage(): UsageBatch?
+
+    suspend fun ackUsage(id: Long)
+
+    suspend fun stopUsage()
 
     suspend fun healthCheck(group: String)
 

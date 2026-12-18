@@ -13,6 +13,10 @@ interface IRootTunService {
     long queryTrafficTotal();
     String queryConnectionsJson();
     String queryConnectionsOverviewJson();
+    String drainClosedConnectionsJson();
+    String takeUsageJson();
+    void ackUsage(long id);
+    void stopUsage();
     // queryAllProxyGroupsJson / queryProxyGroupJson 的代理组载荷为分隔符格式（组 \u0003 / 代理 \u0002 / 字段 \u0001，同原生端布局），
     // JSON 仅作回退；由 ProxyGroupPayload 统一编解码。queryProxyGroupNamesJson 仍是 JSON 字符串数组。
     String queryAllProxyGroupsJson(boolean excludeNotSelectable);

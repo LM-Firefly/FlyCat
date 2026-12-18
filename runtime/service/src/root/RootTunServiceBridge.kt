@@ -25,6 +25,7 @@ import android.content.Context
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroupPayload
@@ -117,6 +118,10 @@ internal object RootTunServiceBridge {
 
     suspend fun queryConnectionsOverview(context: Context): ConnectionOverviewSnapshot = remoteCall(context) { service ->
         ConnectionSnapshotCodec.decodeOverview(service.queryConnectionsOverviewJson())
+    }
+
+    suspend fun drainClosedConnections(context: Context): List<ConnectionInfo> = remoteCall(context) { service ->
+        ConnectionSnapshotCodec.decodeConnectionList(service.drainClosedConnectionsJson())
     }
 
     suspend fun closeConnection(context: Context, id: String): Boolean = remoteCall(context) { service -> service.closeConnection(id) }

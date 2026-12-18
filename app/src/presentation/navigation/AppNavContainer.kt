@@ -62,6 +62,8 @@ import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.Connect
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.CustomRoutingRoute
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.RulesScreen
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.TrafficStatisticsContent
+import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.UsageAllContent
+import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.UsageDetailContent
 import com.github.lmfirefly.flycat.feature.log.presentation.screen.AppLogScreen
 import com.github.lmfirefly.flycat.feature.log.presentation.screen.LogDetailScreen
 import com.github.lmfirefly.flycat.feature.log.presentation.screen.LogHubScreen
@@ -116,7 +118,36 @@ fun RouteContent(route: Route, navigator: Navigator, mainPage: Int = 0) {
         Route.AccessControl -> AccessControlScreen(navigator)
         Route.MetaFeature -> MetaFeatureScreen(navigator)
         Route.Connection -> ConnectionScreen(navigator)
-        Route.TrafficStatistics -> TrafficStatisticsContent(onBack = { navigator.pop() })
+        Route.TrafficStatistics -> TrafficStatisticsContent(
+            onBack = { navigator.pop() },
+            onOpenAll = { dimension, from, to, scope ->
+                navigator.push(Route.TrafficUsageAll(dimension = dimension, from = from, to = to, scope = scope))
+            },
+            onOpenDetail = { dimension, name, from, to, scope ->
+                navigator.push(Route.TrafficUsageDetail(dimension = dimension, name = name, from = from, to = to, scope = scope))
+            },
+        )
+        is Route.TrafficUsageAll -> UsageAllContent(
+            dimension = route.dimension,
+            from = route.from,
+            to = route.to,
+            scope = route.scope,
+            onBack = { navigator.pop() },
+            onOpenDetail = { dimension, name, from, to, scope ->
+                navigator.push(Route.TrafficUsageDetail(dimension = dimension, name = name, from = from, to = to, scope = scope))
+            },
+        )
+        is Route.TrafficUsageDetail -> UsageDetailContent(
+            dimension = route.dimension,
+            name = route.name,
+            from = route.from,
+            to = route.to,
+            scope = route.scope,
+            onBack = { navigator.pop() },
+            onOpenDetail = { dimension, name, from, to, scope ->
+                navigator.push(Route.TrafficUsageDetail(dimension = dimension, name = name, from = from, to = to, scope = scope))
+            },
+        )
         Route.Log -> LogHubScreen(navigator)
         Route.MihomoLog -> MihomoLogScreen(navigator)
         Route.AppLog -> AppLogScreen(navigator)

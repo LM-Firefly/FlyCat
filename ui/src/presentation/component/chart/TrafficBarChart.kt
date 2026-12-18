@@ -102,7 +102,8 @@ fun TimeSlotBarChart(
 
     val animationProgress = remember { Animatable(0f) }
 
-    LaunchedEffect(items) {
+    // 只在进入组合时播放一次：流量每 10 秒更新一次，跟着 items 重播动画会持续耗电。
+    LaunchedEffect(Unit) {
         animationProgress.snapTo(0f)
         animationProgress.animateTo(
             targetValue = 1f,

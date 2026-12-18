@@ -11,6 +11,7 @@ import com.github.lmfirefly.flycat.core.model.traffic.Traffic
 import com.github.lmfirefly.flycat.core.model.traffic.encodeTrafficValue
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.AppForegroundState
+import com.github.lmfirefly.flycat.core.util.ConnectionViewVisibility
 import com.github.lmfirefly.flycat.core.util.PollingTimerSpecs
 import com.github.lmfirefly.flycat.core.util.PollingTimers
 import com.github.lmfirefly.flycat.core.util.TrafficPushHub
@@ -90,6 +91,8 @@ internal class TrafficStatsPoller(
     @Volatile private var lastSnapshotEmitMs = 0L
     private val pollingMutex = Mutex()
     private var pollingJob: Job? = null
+    @Volatile private var hiddenRefreshAtMs = 0L
+    @Volatile private var lastConnectionRefreshMs = 0L
     private var failureBackoffUntilMs: Long = 0L
     private val reliableQueueWarnLock = Any()
     private var lastReliableQueueWarnTimestampMs = 0L
@@ -228,6 +231,13 @@ internal class TrafficStatsPoller(
                                 failureBackoffUntilMs = 0L
                                 return@collect
                             }
+                            // Concord 没有原生 close 推送，关闭增量只能主动排空；不定期拉取会让
+                            // 按应用流量统计长期没有数据，也会让关闭事件在 service 侧无限堆积。
+                            if (nowMs - lastConnectionRefreshMs >= CONNECTION_REFRESH_INTERVAL_MS) {
+                                lastConnectionRefreshMs = nowMs
+                                runCatching { refreshConnectionSnapshot() }
+                                    .onFailure { Timber.d(it, "Periodic connection refresh skipped") }
+                            }
                             if (TrafficPushHub.isActive(PUSH_ACTIVE_THRESHOLD_MS)) {
                                 consecutiveFailures = 0
                                 failureBackoffUntilMs = 0L
@@ -355,6 +365,14 @@ internal class TrafficStatsPoller(
      */
     suspend fun refreshConnectionSnapshot() {
         if (!router.running) return
+        drainClosedConnections()
+        if (!ConnectionViewVisibility.isVisible()) {
+            // 不可见时降到低频刷新：既省掉每周期全量映射，又避免长时间后一次性补齐大量
+            // 陈旧关闭事件（可靠队列 DROP_OLDEST 会丢事件，计数也会过旧）。
+            val now = SystemClock.elapsedRealtime()
+            if (now - hiddenRefreshAtMs < HIDDEN_REFRESH_INTERVAL_MS) return
+            hiddenRefreshAtMs = now
+        }
         runCatching {
             val snapshot = queryConnections()
             _connectionSnapshot.value = snapshot
@@ -362,6 +380,18 @@ internal class TrafficStatsPoller(
             liveConnections.clear()
             snapshot.connections.forEach { liveConnections[it.id] = it }
         }.onFailure { Timber.d(it, "refreshConnectionSnapshot skipped") }
+    }
+
+    /** 取走 service 侧缓存的内核关闭事件（Concord 经 AIDL 排空），交给按应用流量统计。 */
+    private suspend fun drainClosedConnections() {
+        val closed = runCatching { ServiceClient.clash().drainClosedConnections() }.getOrDefault(emptyList())
+        closed.forEach { info ->
+            rememberRecentlyClosed(info.id)
+            if (_reliableConnectionCloseEvents.trySend(info).isFailure) {
+                logReliableQueueRejected("close", info.id)
+            }
+            _connectionCloseEvents.tryEmit(info)
+        }
     }
     private fun emitConnectionSnapshotFromLive() {
         // 对完整列表复制进行节流 —— 高 join/close 频率会为每个事件分配 O(N) 的开销。
@@ -531,5 +561,9 @@ internal class TrafficStatsPoller(
         private const val PUSH_ACTIVE_THRESHOLD_MS = 6_000L
         private const val PUSH_ACTIVE_BACKOFF_THRESHOLD = 3
         private const val PUSH_ACTIVE_BACKOFF_MS = 10_000L
+        /** 连接页与拓扑图都不可见时的快照刷新间隔：限制功耗，同时避免关闭事件长时间堆积。 */
+        private const val HIDDEN_REFRESH_INTERVAL_MS = 60_000L
+        /** 运行期排空内核关闭事件的间隔（Concord 没有原生 close 推送，只能主动拉取）。 */
+        private const val CONNECTION_REFRESH_INTERVAL_MS = 10_000L
     }
 }
