@@ -33,6 +33,7 @@ import com.github.lmfirefly.flycat.core.model.CompileRawSummary
 import com.github.lmfirefly.flycat.core.model.CompileRequest
 import com.github.lmfirefly.flycat.core.model.CompileResult
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
 import com.github.lmfirefly.flycat.core.model.FetchStatus
@@ -85,6 +86,8 @@ interface ClashEngine {
     fun setRuleDisabled(index: Int, disabled: Boolean): Boolean
     fun closeConnection(id: String): Boolean
     fun closeAllConnections()
+    /** 取走旁载内核缓存的已关闭连接（用于按应用流量统计归属）；无缓存返回空列表。 */
+    fun drainClosedConnections(): List<ConnectionInfo> = emptyList()
     // System notifications
     fun notifyDnsChanged(dns: List<String>)
     fun notifyTimeZoneChanged(name: String, offset: Int)
@@ -364,6 +367,8 @@ object Clash : ClashEngine {
     override fun closeConnection(id: String): Boolean = backend.closeConnection(id)
 
     override fun closeAllConnections() = backend.closeAllConnections()
+
+    override fun drainClosedConnections(): List<ConnectionInfo> = backend.drainClosedConnections()
 
     override fun notifyDnsChanged(dns: List<String>) = backend.notifyDnsChanged(dns)
 

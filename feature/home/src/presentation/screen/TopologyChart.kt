@@ -58,6 +58,10 @@ private const val TOPOLOGY_GLASS_ALPHA = 0.55f
 
 @Composable
 fun TopologyChart(connections: List<ConnectionInfo>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.github.lmfirefly.flycat.core.util.ConnectionViewVisibility.acquire()
+        onDispose { com.github.lmfirefly.flycat.core.util.ConnectionViewVisibility.release() }
+    }
     val textMeasurer = rememberTextMeasurer()
     val colorScheme = MiuixTheme.colorScheme
     val isLightTheme = !isDarkTheme()

@@ -25,6 +25,7 @@ import android.content.Context
 import com.github.lmfirefly.flycat.core.Clash
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.LogMessageCodec
@@ -120,6 +121,12 @@ class ClashGateway(
         localCall = { withContext(Dispatchers.IO) { Clash.queryConnectionsOverview() } },
         rootCall = { withContext(Dispatchers.IO) { RootTunController.queryConnectionsOverview(appContext) } },
         remoteCall = { remote.queryConnectionsOverview() },
+    )
+
+    override suspend fun drainClosedConnections(): List<ConnectionInfo> = dispatchSuspend(
+        localCall = { withContext(Dispatchers.IO) { Clash.drainClosedConnections() } },
+        rootCall = { withContext(Dispatchers.IO) { RootTunController.drainClosedConnections(appContext) } },
+        remoteCall = { emptyList() },
     )
 
     override suspend fun queryRules(): List<RuntimeRule> = dispatchSuspend(

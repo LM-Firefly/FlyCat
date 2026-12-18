@@ -26,6 +26,7 @@ import android.content.Intent
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
 import com.github.lmfirefly.flycat.core.model.Provider
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
@@ -275,6 +276,10 @@ object RootTunController {
 
     suspend fun queryConnectionsOverview(context: Context): ConnectionOverviewSnapshot = remoteCall(context) { service ->
         ConnectionSnapshotCodec.decodeOverview(service.queryConnectionsOverviewJson())
+    }
+
+    suspend fun drainClosedConnections(context: Context): List<ConnectionInfo> = remoteCall(context) { service ->
+        ConnectionSnapshotCodec.decodeConnectionList(service.drainClosedConnectionsJson())
     }
 
     suspend fun queryProxyGroupNames(

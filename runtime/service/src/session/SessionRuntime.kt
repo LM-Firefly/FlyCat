@@ -30,6 +30,7 @@ import com.github.lmfirefly.flycat.core.Clash
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.Provider
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
@@ -238,6 +239,9 @@ class SessionRuntime(
         if (currentSnapshot.phase != RuntimePhase.Running) return ConnectionOverviewSnapshot()
         return Clash.queryConnectionsOverview()
     }
+
+    fun drainClosedConnections(): List<ConnectionInfo> =
+        if (currentSnapshot.phase != RuntimePhase.Running) emptyList() else Clash.drainClosedConnections()
 
     // Root 链路原样透传原生 JSON：避免服务端「解码成对象再重编码」的双重序列化，对端自行容错解码。
     fun queryConnectionsRawJson(): String = if (currentSnapshot.phase != RuntimePhase.Running) "{}" else Clash.queryConnectionsRawJson()
