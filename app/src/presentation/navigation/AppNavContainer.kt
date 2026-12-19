@@ -62,6 +62,7 @@ import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.Connect
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.CustomRoutingRoute
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.RulesScreen
 import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.TrafficStatisticsContent
+import com.github.lmfirefly.flycat.feature.dashboard.presentation.screen.TrafficStatisticsDetailContent
 import com.github.lmfirefly.flycat.feature.log.presentation.screen.AppLogScreen
 import com.github.lmfirefly.flycat.feature.log.presentation.screen.LogDetailScreen
 import com.github.lmfirefly.flycat.feature.log.presentation.screen.LogHubScreen
@@ -116,7 +117,24 @@ fun RouteContent(route: Route, navigator: Navigator, mainPage: Int = 0) {
         Route.AccessControl -> AccessControlScreen(navigator)
         Route.MetaFeature -> MetaFeatureScreen(navigator)
         Route.Connection -> ConnectionScreen(navigator)
-        Route.TrafficStatistics -> TrafficStatisticsContent(onBack = { navigator.pop() })
+        Route.TrafficStatistics -> TrafficStatisticsContent(
+            onBack = { navigator.pop() },
+            onAppClick = { usage ->
+                navigator.push(
+                    Route.TrafficStatisticsDetail(
+                        appKey = usage.appKey,
+                        appName = usage.appName,
+                        packageName = usage.packageName,
+                    )
+                )
+            },
+        )
+        is Route.TrafficStatisticsDetail -> TrafficStatisticsDetailContent(
+            appKey = route.appKey,
+            appName = route.appName,
+            packageName = route.packageName,
+            onBack = { navigator.pop() },
+        )
         Route.Log -> LogHubScreen(navigator)
         Route.MihomoLog -> MihomoLogScreen(navigator)
         Route.AppLog -> AppLogScreen(navigator)

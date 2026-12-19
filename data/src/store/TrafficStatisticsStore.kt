@@ -26,10 +26,12 @@ import com.github.lmfirefly.flycat.core.model.traffic.AppRouteTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficDeltaRecord
 import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.DailyTraffic
+import com.github.lmfirefly.flycat.core.model.traffic.DomainTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.StatisticsTimeRange
 import com.github.lmfirefly.flycat.core.model.traffic.TimeSlotTraffic
 import com.github.lmfirefly.flycat.core.model.traffic.TrafficStatisticsBuckets
 import com.github.lmfirefly.flycat.data.store.room.AppTrafficDelta
+import com.github.lmfirefly.flycat.data.store.room.DomainTrafficDelta
 import com.github.lmfirefly.flycat.data.store.room.RouteTrafficDelta
 import com.github.lmfirefly.flycat.data.store.room.TrafficStatisticsDao
 import com.tencent.mmkv.MMKV
@@ -65,21 +67,25 @@ class TrafficStatisticsStore(
     private var lastProfileId: String? = null
     private var pendingFlushJob: Job? = null
     init { upgradeSchemaIfNeeded(); loadData() }
-    fun recordAppTrafficBatch(timestamp: Long, records: List<AppTrafficDeltaRecord>) {
-        if (records.isEmpty()) return
+    fun recordTrafficUsageBatch(timestamp: Long, records: List<AppTrafficDeltaRecord>): Job? {
+        if (records.isEmpty()) return null
         val dayKey = getDayKey(timestamp)
-        storeScope.launch {
+        return storeScope.launch {
             runCatching {
                 val merged = LinkedHashMap<String, AppTrafficDeltaRecord>()
                 for (record in records) {
                     if (record.uploadDelta <= 0L && record.downloadDelta <= 0L) continue
                     val normalizedRouteKey = record.routeKey?.takeIf(String::isNotBlank) ?: TrafficStatisticsBuckets.UNATTRIBUTED_ROUTE_KEY
-                    val mergeKey = "${record.appKey}::$normalizedRouteKey"
+                    val normalizedDomain = record.domain?.takeIf(String::isNotBlank)
+                    val normalizedHost = record.host?.takeIf(String::isNotBlank) ?: normalizedDomain
+                    val mergeKey = "${record.appKey}::$normalizedRouteKey::${normalizedHost.orEmpty()}::${record.direct}"
                     val existing = merged[mergeKey]
                     if (existing == null) {
                         merged[mergeKey] = record.copy(
                             routeKey = normalizedRouteKey,
                             routeLabel = record.routeLabel?.takeIf(String::isNotBlank) ?: TrafficStatisticsBuckets.UNATTRIBUTED_ROUTE_NAME,
+                            domain = normalizedDomain,
+                            host = normalizedHost,
                         )
                     } else {
                         merged[mergeKey] = existing.copy(
@@ -94,13 +100,16 @@ class TrafficStatisticsStore(
                 }
                 val appDeltas = mutableListOf<AppTrafficDelta>()
                 val routeDeltas = mutableListOf<RouteTrafficDelta>()
+                val domainDeltas = mutableListOf<DomainTrafficDelta>()
                 val slotIndex = getSlotIndex(timestamp)
                 for (record in merged.values) {
                     if (record.uploadDelta <= 0L && record.downloadDelta <= 0L) continue
                     appDeltas.add(AppTrafficDelta(dateMillis = dayKey, appKey = record.appKey, slotIndex = slotIndex, packageName = record.packageName, appName = record.appName, uploadDelta = record.uploadDelta, downloadDelta = record.downloadDelta, lastActiveAt = timestamp))
                     routeDeltas.add(RouteTrafficDelta(dateMillis = dayKey, appKey = record.appKey, routeKey = record.routeKey?.takeIf(String::isNotBlank)?: TrafficStatisticsBuckets.UNATTRIBUTED_ROUTE_KEY, slotIndex = slotIndex, routeLabel = record.routeLabel?.takeIf(String::isNotBlank)?: TrafficStatisticsBuckets.UNATTRIBUTED_ROUTE_NAME, uploadDelta = record.uploadDelta, downloadDelta = record.downloadDelta, lastActiveAt = timestamp))
+                    val domain = record.domain?.takeIf(String::isNotBlank) ?: continue
+                    domainDeltas.add(DomainTrafficDelta(dateMillis = dayKey, appKey = record.appKey, host = record.host?.takeIf(String::isNotBlank) ?: domain, slotIndex = slotIndex, domain = domain, direct = record.direct, uploadDelta = record.uploadDelta, downloadDelta = record.downloadDelta, lastActiveAt = timestamp))
                 }
-                dao.recordBatch(appDeltas = appDeltas, routeDeltas = routeDeltas)
+                dao.recordBatch(appDeltas = appDeltas, routeDeltas = routeDeltas, domainDeltas = domainDeltas)
                 cleanupOldRecordsIfNeeded(timestamp)
             }.onFailure { Timber.e(it, "Failed to persist traffic to Room") }
         }
@@ -114,12 +123,20 @@ class TrafficStatisticsStore(
 
     override suspend fun getAppUsagesSorted(range: StatisticsTimeRange): List<AppTrafficUsage> = dao.getAppUsagesSorted(rangeCutoff(range))
 
-    suspend fun getAppRouteUsages(
+    override suspend fun getAppRouteUsages(
         appKey: String,
         range: StatisticsTimeRange,
     ): List<AppRouteTrafficUsage> {
         if (appKey.isBlank()) return emptyList()
         return dao.getAppRouteUsages(appKey, rangeCutoff(range))
+    }
+
+    override suspend fun getAppDomainUsages(
+        appKey: String,
+        range: StatisticsTimeRange,
+    ): List<DomainTrafficUsage> {
+        if (appKey.isBlank()) return emptyList()
+        return dao.getDomainUsages(appKey, rangeCutoff(range))
     }
 
     override fun clearAll() {

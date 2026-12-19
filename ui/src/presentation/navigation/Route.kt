@@ -77,6 +77,13 @@ sealed interface Route {
     data object TrafficStatistics : Route
 
     @Serializable
+    data class TrafficStatisticsDetail(
+        val appKey: String,
+        val appName: String = "",
+        val packageName: String? = null,
+    ) : Route
+
+    @Serializable
     data object Log : Route
 
     @Serializable

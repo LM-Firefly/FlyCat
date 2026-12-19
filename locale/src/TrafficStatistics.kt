@@ -30,6 +30,8 @@ internal val ZhHansFlyStrings_TrafficStatistics: FlyStrings_TrafficStatistics = 
         Traffic = "流量",
         PerAppTraffic = "分应用流量",
         EmptyApps = "暂无应用流量统计",
+        RouteTraffic = "线路",
+        DomainTraffic = "域名",
     ),
     Metric = FlyStrings_TrafficStatistics_Metric(
         Download = "下行",
@@ -72,6 +74,8 @@ internal val ZhFlyStrings_TrafficStatistics: FlyStrings_TrafficStatistics = FlyS
         Traffic = "流量",
         PerAppTraffic = "分應用流量",
         EmptyApps = "暫無應用流量統計",
+        RouteTraffic = "線路",
+        DomainTraffic = "網域",
     ),
     Metric = FlyStrings_TrafficStatistics_Metric(
         Download = "下行",
@@ -114,6 +118,8 @@ internal val EnFlyStrings_TrafficStatistics: FlyStrings_TrafficStatistics = FlyS
         Traffic = "Traffic",
         PerAppTraffic = "Per-App Traffic",
         EmptyApps = "No app traffic statistics",
+        RouteTraffic = "Routes",
+        DomainTraffic = "Domains",
     ),
     Metric = FlyStrings_TrafficStatistics_Metric(
         Download = "Download",
@@ -156,6 +162,8 @@ internal val JaFlyStrings_TrafficStatistics: FlyStrings_TrafficStatistics = FlyS
         Traffic = "通信量",
         PerAppTraffic = "アプリ別通信量",
         EmptyApps = "アプリの通信量統計はありません",
+        RouteTraffic = "ルート",
+        DomainTraffic = "ドメイン",
     ),
     Metric = FlyStrings_TrafficStatistics_Metric(
         Download = "下り",
@@ -198,6 +206,8 @@ internal val RuFlyStrings_TrafficStatistics: FlyStrings_TrafficStatistics = FlyS
         Traffic = "Трафик",
         PerAppTraffic = "Трафик по приложениям",
         EmptyApps = "Нет статистики по приложениям",
+        RouteTraffic = "Маршруты",
+        DomainTraffic = "Домены",
     ),
     Metric = FlyStrings_TrafficStatistics_Metric(
         Download = "Загрузка",

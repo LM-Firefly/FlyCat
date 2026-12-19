@@ -39,7 +39,7 @@ fun createTrafficStatisticsDao(context: Context): TrafficStatisticsDao = Room.da
     context.applicationContext,
     TrafficDatabase::class.java,
     TrafficDatabase.DATABASE_NAME,
-).setDriver(AndroidSQLiteDriver()).addMigrations(MIGRATION_1_2).fallbackToDestructiveMigration().build().trafficStatisticsDao()
+).setDriver(AndroidSQLiteDriver()).addMigrations(MIGRATION_1_2, MIGRATION_2_3).fallbackToDestructiveMigration().build().trafficStatisticsDao()
 
 /**
  * v1→v2: 向两个表中添加 `slot_index` 列，并将其提升为主键的一部分。
@@ -105,5 +105,30 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
         )
         connection.execSQL("DROP TABLE `route_traffic_daily`")
         connection.execSQL("ALTER TABLE `route_traffic_daily_new` RENAME TO `route_traffic_daily`")
+    }
+}
+
+/**
+ * v2→v3: 新增域名维度聚合表 `domain_traffic_daily`（主键 date_millis + app_key + host + slot_index）。
+ * 已有的应用/线路数据保持不变。
+ */
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override suspend fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `domain_traffic_daily` (
+                `date_millis` INTEGER NOT NULL,
+                `app_key` TEXT NOT NULL,
+                `host` TEXT NOT NULL,
+                `slot_index` INTEGER NOT NULL,
+                `domain` TEXT NOT NULL,
+                `direct` INTEGER NOT NULL,
+                `total_upload` INTEGER NOT NULL,
+                `total_download` INTEGER NOT NULL,
+                `last_active_at` INTEGER NOT NULL,
+                PRIMARY KEY(`date_millis`, `app_key`, `host`, `slot_index`)
+            )
+            """.trimIndent()
+        )
     }
 }

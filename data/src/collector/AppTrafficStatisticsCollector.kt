@@ -27,6 +27,8 @@ import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficDeltaRecord
 import com.github.lmfirefly.flycat.core.model.traffic.Traffic
 import com.github.lmfirefly.flycat.core.model.traffic.TrafficData
 import com.github.lmfirefly.flycat.core.model.traffic.TrafficStatisticsBuckets
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
+import com.github.lmfirefly.flycat.core.model.traffic.UsageEntry
 import com.github.lmfirefly.flycat.data.repository.AppIdentityResolver
 import com.github.lmfirefly.flycat.data.store.TrafficStatisticsStore
 import kotlinx.coroutines.CancellationException
@@ -37,9 +39,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,6 +63,10 @@ class AppTrafficStatisticsCollector(
     private val trafficTotalFlow: StateFlow<Traffic>,
     private val connectionCloseFlow: ReceiveChannel<ConnectionInfo>,
     private val queryActiveProfileId: suspend () -> String?,
+    private val usageLedgerEnabled: () -> Boolean = { false },
+    private val takeUsage: suspend () -> UsageBatch? = { null },
+    private val ackUsage: suspend (Long) -> Unit = {},
+    private val stopUsage: suspend () -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2)),
 ) : TrafficCollectorContract {
     private var collectionJob: Job? = null
@@ -67,6 +76,8 @@ class AppTrafficStatisticsCollector(
     private var lastTotalDownload = NO_BASELINE
     private var lastProfileId: String? = null
     private var lastPersistTimestamp = 0L
+    /** 已落库但尚未 ack 的批次 id：ack 失败时内核会再次返回同一批，不能重复入库。 */
+    private var lastPersistedUsageId = 0L
     private val pendingBuckets = linkedMapOf<String, PendingTrafficBucket>()
 
     init {
@@ -94,9 +105,13 @@ class AppTrafficStatisticsCollector(
                 lastTotalDownload = trafficStatisticsStore.getLastTrafficDownload()
                 lastProfileId = trafficStatisticsStore.getLastProfileId()
             }
-            launch {
-                for (closed in connectionCloseFlow) {
-                    handleConnectionClose(closed)
+            if (usageLedgerEnabled()) {
+                launch { collectUsageLedger() }
+            } else {
+                launch {
+                    for (closed in connectionCloseFlow) {
+                        handleConnectionClose(closed)
+                    }
                 }
             }
             trafficTotalFlow.collectLatest { traffic ->
@@ -173,13 +188,19 @@ class AppTrafficStatisticsCollector(
             if (uploadDelta <= 0L && downloadDelta <= 0L) return
             val hint = AppIdentityHint.from(closed.metadata)
             val routeKey = resolveRouteKey(closed)
-            val bucketKey = buildTrafficBucketKey(hint, routeKey)
+            val host = closed.metadata["host"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val domain = DomainNames.registrable(host)
+            val direct = closed.chains.any { it.equals(DIRECT_ROUTE_KEY, ignoreCase = true) }
+            val bucketKey = buildTrafficBucketKey(hint, routeKey, host, direct)
             val existing = pendingBuckets[bucketKey]
             if (existing == null) {
                 pendingBuckets[bucketKey] = PendingTrafficBucket(
                     identityHint = hint,
                     routeKey = routeKey,
                     routeLabel = resolveRouteLabel(closed, routeKey),
+                    domain = domain,
+                    host = host,
+                    direct = direct,
                     uploadDelta = uploadDelta,
                     downloadDelta = downloadDelta,
                 )
@@ -190,6 +211,85 @@ class AppTrafficStatisticsCollector(
                 )
             }
         }
+    }
+
+    /**
+     * Concord 用量台账：内核按应用/域名/节点聚合，批次在 ack 前会被反复返回。
+     * 先落库再 ack，因此进程重启也不会重复计数。
+     */
+    private suspend fun collectUsageLedger() {
+        while (currentCoroutineContext().isActive) {
+            val batch = runCatching { takeUsage() }.getOrNull()
+            if (batch == null || batch.id == 0L || batch.entries.isEmpty()) {
+                delay(USAGE_POLL_INTERVAL_MS)
+                continue
+            }
+            val persisted = batch.id == lastPersistedUsageId ||
+                runCatching { persistUsageBatch(batch) }.onSuccess { lastPersistedUsageId = batch.id }.isSuccess
+            if (persisted) {
+                runCatching { ackUsage(batch.id) }
+            }
+            delay(if (persisted) USAGE_POLL_INTERVAL_MS else USAGE_RETRY_INTERVAL_MS)
+        }
+    }
+
+    /** 运行结束时尽量取完残留批次再停止记录，避免丢失最后一段流量。 */
+    private suspend fun drainAndStopUsageLedger() {
+        var drained = 0
+        var complete = false
+        while (drained < MAX_USAGE_DRAIN_BATCHES) {
+            val batch = runCatching { takeUsage() }.getOrNull()
+            if (batch == null) break
+            if (batch.id == 0L || batch.entries.isEmpty()) { complete = true; break }
+            if (batch.id != lastPersistedUsageId) {
+                runCatching { persistUsageBatch(batch) }.onSuccess { lastPersistedUsageId = batch.id }
+            }
+            runCatching { ackUsage(batch.id) }
+            drained++
+        }
+        // 取不满时保留记录，下一次运行继续收取；只有确认取空后才结束台账。
+        if (complete) runCatching { stopUsage() }
+    }
+
+    /** 同一时间片的条目合并落库；Room 写入完成后调用方才能 ack。 */
+    private suspend fun persistUsageBatch(batch: UsageBatch) {
+        val now = System.currentTimeMillis()
+        batch.entries
+            .groupBy { entry -> entry.slot.takeIf { it > 0L } ?: now }
+            .forEach { (timestamp, entries) ->
+                val records = entries.mapNotNull(::usageRecord)
+                if (records.isNotEmpty()) {
+                    trafficStatisticsStore.recordTrafficUsageBatch(timestamp = timestamp, records = records)?.join()
+                }
+            }
+    }
+
+    private fun usageRecord(entry: UsageEntry): AppTrafficDeltaRecord? {
+        val upload = entry.up.coerceAtLeast(0L)
+        val download = entry.down.coerceAtLeast(0L)
+        if (upload <= 0L && download <= 0L) return null
+        val identity = appIdentityResolver.resolve(
+            explicitPackageName = entry.app,
+            processName = entry.app,
+            uid = null,
+        )
+        val node = entry.node.takeIf(String::isNotBlank)
+        val routeKey = node ?: if (entry.direct) DIRECT_ROUTE_KEY else TrafficStatisticsBuckets.UNATTRIBUTED_ROUTE_KEY
+        val routeLabel = node ?: if (entry.direct) DIRECT_ROUTE_KEY else TrafficStatisticsBuckets.UNATTRIBUTED_ROUTE_NAME
+        val host = entry.host.trim().ifBlank { entry.domain.trim() }
+        val domain = DomainNames.registrable(entry.domain.trim().ifBlank { host })
+        return AppTrafficDeltaRecord(
+            appKey = identity.appKey,
+            packageName = identity.packageName,
+            appName = identity.appName,
+            uploadDelta = upload,
+            downloadDelta = download,
+            routeKey = routeKey,
+            routeLabel = routeLabel,
+            domain = domain.takeIf(String::isNotBlank),
+            host = host.takeIf(String::isNotBlank),
+            direct = entry.direct,
+        )
     }
 
     private suspend fun resetBaselines() {
@@ -206,6 +306,9 @@ class AppTrafficStatisticsCollector(
             persistDrainedBuckets(timestamp = flushTimestamp, buckets = drainedBuckets)
         }
         trafficStatisticsStore.flushNow()
+        if (usageLedgerEnabled()) {
+            drainAndStopUsageLedger()
+        }
     }
 
     private fun shouldFlushPendingBuckets(timestamp: Long): Boolean {
@@ -239,21 +342,25 @@ class AppTrafficStatisticsCollector(
                     downloadDelta = bucket.downloadDelta,
                     routeKey = bucket.routeKey,
                     routeLabel = bucket.routeLabel,
+                    domain = bucket.domain.takeIf(String::isNotBlank),
+                    host = bucket.host.takeIf(String::isNotBlank),
+                    direct = bucket.direct,
                 )
             }
         }
         if (batch.isEmpty()) return
-        trafficStatisticsStore.recordAppTrafficBatch(timestamp = timestamp, records = batch)
+        trafficStatisticsStore.recordTrafficUsageBatch(timestamp = timestamp, records = batch)
     }
 
-    private fun buildTrafficBucketKey(identityHint: AppIdentityHint, routeKey: String?): String {
+    private fun buildTrafficBucketKey(identityHint: AppIdentityHint, routeKey: String?, host: String, direct: Boolean): String {
         val baseKey = when {
             identityHint.packageName.isNotBlank() -> "pkg:${identityHint.packageName}"
             identityHint.uid != null && identityHint.uid > 0 -> "uid:${identityHint.uid}"
             identityHint.processName.isNotBlank() -> "process:${identityHint.processName}"
             else -> TrafficStatisticsBuckets.UNKNOWN_APP_KEY
         }
-        return if (routeKey.isNullOrBlank()) baseKey else "$baseKey::$routeKey"
+        val routePart = if (routeKey.isNullOrBlank()) "" else "::$routeKey"
+        return "$baseKey$routePart::$host::$direct"
     }
 
     private fun resolveRouteKey(connection: ConnectionInfo): String = connection.chains.lastOrNull()?.takeIf(String::isNotBlank)
@@ -306,6 +413,9 @@ class AppTrafficStatisticsCollector(
         val identityHint: AppIdentityHint,
         val routeKey: String,
         val routeLabel: String,
+        val domain: String,
+        val host: String,
+        val direct: Boolean,
         val uploadDelta: Long,
         val downloadDelta: Long,
     )
@@ -315,5 +425,9 @@ class AppTrafficStatisticsCollector(
         private const val NO_BASELINE = -1L
         private const val PERSIST_INTERVAL_MS = 10_000L
         private const val TOTAL_TRACKER_THROTTLE_MS = 5_000L
+        private const val USAGE_POLL_INTERVAL_MS = 10_000L
+        private const val USAGE_RETRY_INTERVAL_MS = 30_000L
+        private const val MAX_USAGE_DRAIN_BATCHES = 32
+        private const val DIRECT_ROUTE_KEY = "DIRECT"
     }
 }

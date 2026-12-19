@@ -45,3 +45,15 @@ data class RouteTrafficDelta(
     val downloadDelta: Long,
     val lastActiveAt: Long,
 )
+
+data class DomainTrafficDelta(
+    val dateMillis: Long,
+    val appKey: String,
+    val host: String,
+    val slotIndex: Int,
+    val domain: String,
+    val direct: Boolean,
+    val uploadDelta: Long,
+    val downloadDelta: Long,
+    val lastActiveAt: Long,
+)

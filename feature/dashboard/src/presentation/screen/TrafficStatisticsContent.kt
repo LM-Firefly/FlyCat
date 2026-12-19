@@ -2,6 +2,7 @@ package com.github.lmfirefly.flycat.feature.dashboard.presentation.screen
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +87,10 @@ import top.yukonga.miuix.kmp.window.WindowListPopup
 private const val APP_ICON_BADGE_BITMAP_SIZE = 84
 
 @Composable
-fun TrafficStatisticsContent(onBack: () -> Unit) {
+fun TrafficStatisticsContent(
+    onBack: () -> Unit,
+    onAppClick: (AppTrafficUsage) -> Unit = {},
+) {
     val viewModel = koinViewModel<TrafficStatisticsViewModel>()
     val scrollBehavior = MiuixScrollBehavior()
     val context = LocalContext.current
@@ -235,7 +239,9 @@ fun TrafficStatisticsContent(onBack: () -> Unit) {
                         }
                     } else {
                         items(items = stats.topApps, key = AppTrafficUsage::appKey) { usage ->
-                            Box(modifier = Modifier.padding(horizontal = spacing.space16, vertical = componentSizes.listItemVerticalMinimal)) { AppTrafficRow(usage = usage, total = stats.summary.total) }
+                            Box(modifier = Modifier.padding(horizontal = spacing.space16, vertical = componentSizes.listItemVerticalMinimal)) {
+                                AppTrafficRow(usage = usage, total = stats.summary.total, onClick = { onAppClick(usage) })
+                            }
                         }
                     }
                 }
@@ -265,12 +271,12 @@ private fun TrafficMetricLine(label: String, value: String, valueColor: Color) {
 }
 
 @Composable
-private fun AppTrafficRow(usage: AppTrafficUsage, total: Long) {
+private fun AppTrafficRow(usage: AppTrafficUsage, total: Long, onClick: () -> Unit) {
     val spacing = AppTheme.spacing
     val componentSizes = AppTheme.sizes
     val share = if (total > 0L) usage.totalBytes.toDouble() / total.toDouble() else 0.0
     Card(modifier = Modifier.fillMaxWidth(), applyHorizontalPadding = false) {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space14, vertical = spacing.space12), horizontalArrangement = Arrangement.spacedBy(spacing.space12), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = spacing.space14, vertical = spacing.space12), horizontalArrangement = Arrangement.spacedBy(spacing.space12), verticalAlignment = Alignment.CenterVertically) {
             AppIconBadge(appKey = usage.appKey, packageName = usage.packageName, appName = usage.appName)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(componentSizes.textLineCompactSpacing)) {
                 Text(text = usage.appName, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
@@ -289,7 +295,7 @@ private fun AppTrafficRow(usage: AppTrafficUsage, total: Long) {
 }
 
 @Composable
-private fun AppIconBadge(appKey: String, packageName: String?, appName: String) {
+internal fun AppIconBadge(appKey: String, packageName: String?, appName: String) {
     val componentSizes = AppTheme.sizes
     val semanticColors = AppTheme.colors
     val opacity = AppTheme.opacity
@@ -312,7 +318,7 @@ private fun AppIconBadge(appKey: String, packageName: String?, appName: String) 
     ) { Text(text = appName.take(1).ifBlank { "?" }, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
 }
 
-private fun StatisticsTimeRange.toLabel(): String = when (this) {
+internal fun StatisticsTimeRange.toLabel(): String = when (this) {
     StatisticsTimeRange.TODAY -> FlyTxt.TrafficStatistics.TimeRange.Today
     StatisticsTimeRange.WEEK -> FlyTxt.TrafficStatistics.TimeRange.Week
 }

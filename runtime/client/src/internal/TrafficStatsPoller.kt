@@ -92,6 +92,7 @@ internal class TrafficStatsPoller(
     private val pollingMutex = Mutex()
     private var pollingJob: Job? = null
     @Volatile private var hiddenRefreshAtMs = 0L
+    @Volatile private var lastConnectionRefreshMs = 0L
     private var failureBackoffUntilMs: Long = 0L
     private val reliableQueueWarnLock = Any()
     private var lastReliableQueueWarnTimestampMs = 0L
@@ -229,6 +230,13 @@ internal class TrafficStatsPoller(
                                 consecutiveFailures = 0
                                 failureBackoffUntilMs = 0L
                                 return@collect
+                            }
+                            // Concord 没有原生 close 推送，关闭增量只能主动排空；不定期拉取会让
+                            // 按应用流量统计长期没有数据，也会让关闭事件在 service 侧无限堆积。
+                            if (nowMs - lastConnectionRefreshMs >= CONNECTION_REFRESH_INTERVAL_MS) {
+                                lastConnectionRefreshMs = nowMs
+                                runCatching { refreshConnectionSnapshot() }
+                                    .onFailure { Timber.d(it, "Periodic connection refresh skipped") }
                             }
                             if (TrafficPushHub.isActive(PUSH_ACTIVE_THRESHOLD_MS)) {
                                 consecutiveFailures = 0
@@ -555,5 +563,7 @@ internal class TrafficStatsPoller(
         private const val PUSH_ACTIVE_BACKOFF_MS = 10_000L
         /** 连接页与拓扑图都不可见时的快照刷新间隔：限制功耗，同时避免关闭事件长时间堆积。 */
         private const val HIDDEN_REFRESH_INTERVAL_MS = 60_000L
+        /** 运行期排空内核关闭事件的间隔（Concord 没有原生 close 推送，只能主动拉取）。 */
+        private const val CONNECTION_REFRESH_INTERVAL_MS = 5_000L
     }
 }

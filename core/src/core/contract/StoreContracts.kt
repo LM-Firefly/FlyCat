@@ -31,8 +31,10 @@ import com.github.lmfirefly.flycat.core.model.UpdateProvidersResult
 import com.github.lmfirefly.flycat.core.model.UpdateSource
 import com.github.lmfirefly.flycat.core.model.backup.BackupRestoreStrategy
 import com.github.lmfirefly.flycat.core.model.profile.LinkOpenMode
+import com.github.lmfirefly.flycat.core.model.traffic.AppRouteTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.DailyTraffic
+import com.github.lmfirefly.flycat.core.model.traffic.DomainTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.StatisticsTimeRange
 import com.github.lmfirefly.flycat.core.model.traffic.TimeSlotTraffic
 import java.io.File
@@ -75,6 +77,8 @@ interface TrafficStatisticsRepository {
     fun getTimeSlotTrafficFlow(range: StatisticsTimeRange): Flow<List<TimeSlotTraffic>>
     fun getDailyTrafficFlow(range: StatisticsTimeRange): Flow<List<DailyTraffic>>
     suspend fun getAppUsagesSorted(range: StatisticsTimeRange): List<AppTrafficUsage>
+    suspend fun getAppRouteUsages(appKey: String, range: StatisticsTimeRange): List<AppRouteTrafficUsage>
+    suspend fun getAppDomainUsages(appKey: String, range: StatisticsTimeRange): List<DomainTrafficUsage>
     fun clearAll()
 }
 

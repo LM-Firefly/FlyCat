@@ -47,6 +47,7 @@ import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroupPayload
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
 import com.github.lmfirefly.flycat.core.model.traffic.Traffic
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
 import com.github.lmfirefly.flycat.core.model.tunnel.TunConfig
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.YamlCodec
@@ -88,6 +89,12 @@ interface ClashEngine {
     fun closeAllConnections()
     /** 取走旁载内核缓存的已关闭连接（用于按应用流量统计归属）；无缓存返回空列表。 */
     fun drainClosedConnections(): List<ConnectionInfo> = emptyList()
+    /** 取走旁载内核的用量台账（按应用/域名/节点聚合）；无台账或非 Concord 内核返回 null。 */
+    fun takeUsage(): UsageBatch? = null
+    /** 确认已落库的台账批次，内核随后可以释放它。 */
+    fun ackUsage(id: Long) = Unit
+    /** 结束台账记录；下一次 take 会重新开始。 */
+    fun stopUsage() = Unit
     // System notifications
     fun notifyDnsChanged(dns: List<String>)
     fun notifyTimeZoneChanged(name: String, offset: Int)
@@ -369,6 +376,12 @@ object Clash : ClashEngine {
     override fun closeAllConnections() = backend.closeAllConnections()
 
     override fun drainClosedConnections(): List<ConnectionInfo> = backend.drainClosedConnections()
+
+    override fun takeUsage(): UsageBatch? = backend.takeUsage()
+
+    override fun ackUsage(id: Long) = backend.ackUsage(id)
+
+    override fun stopUsage() = backend.stopUsage()
 
     override fun notifyDnsChanged(dns: List<String>) = backend.notifyDnsChanged(dns)
 

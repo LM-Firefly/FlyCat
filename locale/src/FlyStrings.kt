@@ -1885,6 +1885,8 @@ public data class FlyStrings_TrafficStatistics_Section(
     public val Traffic: String,
     public val PerAppTraffic: String,
     public val EmptyApps: String,
+    public val RouteTraffic: String,
+    public val DomainTraffic: String,
 )
 
 public data class FlyStrings_TrafficStatistics_Metric(

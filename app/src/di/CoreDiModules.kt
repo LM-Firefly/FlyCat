@@ -52,6 +52,7 @@ import com.github.lmfirefly.flycat.core.contract.StoreSynchronizer
 import com.github.lmfirefly.flycat.core.contract.SubStoreSettings
 import com.github.lmfirefly.flycat.core.contract.TrafficStatisticsRepository
 import com.github.lmfirefly.flycat.core.contract.UpdateSettings
+import com.github.lmfirefly.flycat.core.concord.ConcordRuntime
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.util.path.APPLICATION_SCOPE_NAME
 import com.github.lmfirefly.flycat.data.collector.AppTrafficStatisticsCollector
@@ -310,6 +311,10 @@ val appRuntimeModule = module {
                 facade.refreshCurrentProfile()
                 facade.currentProfile.value?.uuid?.toString()
             },
+            usageLedgerEnabled = { ConcordRuntime.isActive() },
+            takeUsage = { runCatching { ServiceClient.clash().takeUsage() }.getOrNull() },
+            ackUsage = { id -> runCatching { ServiceClient.clash().ackUsage(id) } },
+            stopUsage = { runCatching { ServiceClient.clash().stopUsage() } },
         )
     }
     // ── Shutdown Handlers ─────────────────────────────────────────────────────

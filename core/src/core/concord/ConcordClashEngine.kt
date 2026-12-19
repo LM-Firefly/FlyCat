@@ -46,6 +46,8 @@ import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
 import com.github.lmfirefly.flycat.core.model.traffic.Traffic
 import com.github.lmfirefly.flycat.core.model.traffic.encodeTrafficValue
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatchCodec
 import com.github.lmfirefly.flycat.core.model.tunnel.TunConfig
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.network.parseInetSocketAddress
@@ -198,6 +200,21 @@ object ConcordClashEngine : ClashEngine {
             drained += info
         }
         return drained
+    }
+
+    // ── Usage ledger ────────────────────────────────────────────────────────
+
+    override fun takeUsage(): UsageBatch? = runCatching {
+        UsageBatchCodec.decode(call("usage.take").toString())
+    }.getOrNull()
+
+    override fun ackUsage(id: Long) {
+        if (id == 0L) return
+        runCatching { call("usage.ack", buildJsonObject { put("id", JsonPrimitive(id)) }) }
+    }
+
+    override fun stopUsage() {
+        runCatching { call("usage.stop") }
     }
 
     override fun queryConnectionsOverview(): ConnectionOverviewSnapshot {
@@ -604,7 +621,7 @@ object ConcordClashEngine : ClashEngine {
                 delta["closed"]?.jsonArray?.forEach { closed ->
                     val id = closed.jsonPrimitive.longOrNull ?: return@forEach
                     val info = connections.remove(id)
-                    if (info != null) closedConnections.add(connectionInfo(info))
+                    if (info != null) closedConnections.add(connectionInfo(info, closed = true))
                 }
             }
             connectionSub = result["sub"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -622,10 +639,19 @@ object ConcordClashEngine : ClashEngine {
             connectionSub = 0L
             connections.clear()
         }
+        // 残留的关闭事件属于上一段运行，不能记到新会话/新配置的统计里。
+        closedConnections.clear()
     }
 
-    private fun connectionInfo(info: JsonObject): ConnectionInfo {
+    /**
+     * [closed] 为 true 表示这是一条已经结束的连接：Concord 的 `closed` 只给 id，
+     * 最终计数在同批 `counters` 中（这里已先合并进 [connections]），而每个连接只会关闭一次，
+     * 因此最终累计值就是本次应上报的增量，供按应用流量统计使用。
+     */
+    private fun connectionInfo(info: JsonObject, closed: Boolean = false): ConnectionInfo {
         val id = info["id"]?.jsonPrimitive?.longOrNull?.toString().orEmpty()
+        val upload = info["upload"]?.jsonPrimitive?.longOrNull ?: 0L
+        val download = info["download"]?.jsonPrimitive?.longOrNull ?: 0L
         val metadata = buildJsonObject {
             put("network", info["network"] ?: JsonPrimitive(""))
             put("type", info["inboundType"] ?: JsonPrimitive(""))
@@ -641,8 +667,10 @@ object ConcordClashEngine : ClashEngine {
         return ConnectionInfo(
             id = id,
             metadata = metadata,
-            upload = info["upload"]?.jsonPrimitive?.longOrNull ?: 0L,
-            download = info["download"]?.jsonPrimitive?.longOrNull ?: 0L,
+            upload = upload,
+            download = download,
+            uploadDelta = if (closed) upload else 0L,
+            downloadDelta = if (closed) download else 0L,
             start = info["start"]?.jsonPrimitive?.longOrNull
                 ?.let { java.time.Instant.ofEpochMilli(it).toString() }
                 .orEmpty(),

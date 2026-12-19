@@ -27,6 +27,7 @@ import androidx.room3.Transaction
 import com.github.lmfirefly.flycat.core.model.traffic.AppRouteTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.AppTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.DailyTraffic
+import com.github.lmfirefly.flycat.core.model.traffic.DomainTrafficUsage
 import com.github.lmfirefly.flycat.core.model.traffic.TimeSlotTraffic
 import kotlinx.coroutines.flow.Flow
 
@@ -48,6 +49,7 @@ abstract class TrafficStatisticsDao {
     open suspend fun recordBatch(
         appDeltas: List<AppTrafficDelta>,
         routeDeltas: List<RouteTrafficDelta>,
+        domainDeltas: List<DomainTrafficDelta>,
     ) {
         // --- 合并前应用变更（按 dateMillis, appKey, slotIndex）---
         val mergedApp = LinkedHashMap<AppKey, AppTrafficDailyEntity>()
@@ -102,8 +104,37 @@ abstract class TrafficStatisticsDao {
                 )
             }
         }
+        // --- 合并域名增量（按 dateMillis, appKey, host, slotIndex）---
+        val mergedDomain = LinkedHashMap<DomainKey, DomainTrafficDailyEntity>()
+        for (delta in domainDeltas) {
+            if (delta.uploadDelta <= 0L && delta.downloadDelta <= 0L) continue
+            val key = DomainKey(delta.dateMillis, delta.appKey, delta.host, delta.slotIndex)
+            val existing = mergedDomain[key]
+            if (existing == null) {
+                mergedDomain[key] = DomainTrafficDailyEntity(
+                    dateMillis = delta.dateMillis,
+                    appKey = delta.appKey,
+                    host = delta.host,
+                    slotIndex = delta.slotIndex,
+                    domain = delta.domain,
+                    direct = delta.direct,
+                    totalUpload = delta.uploadDelta,
+                    totalDownload = delta.downloadDelta,
+                    lastActiveAt = delta.lastActiveAt,
+                )
+            } else {
+                mergedDomain[key] = existing.copy(
+                    totalUpload = existing.totalUpload + delta.uploadDelta,
+                    totalDownload = existing.totalDownload + delta.downloadDelta,
+                    direct = existing.direct || delta.direct,
+                    domain = existing.domain.ifBlank { delta.domain },
+                    lastActiveAt = maxOf(existing.lastActiveAt, delta.lastActiveAt),
+                )
+            }
+        }
         if (mergedApp.isNotEmpty()) upsertApp(mergedApp.values.toList())
         if (mergedRoute.isNotEmpty()) upsertRoute(mergedRoute.values.toList())
+        if (mergedDomain.isNotEmpty()) upsertDomain(mergedDomain.values.toList())
     }
     // 带累加的更新插入：冲突时将增量添加到现有总数，而非替换。
     @Query(
@@ -152,6 +183,31 @@ abstract class TrafficStatisticsDao {
         lastActiveAt: Long,
     )
 
+    @Query(
+        """
+        INSERT INTO domain_traffic_daily (date_millis, app_key, host, slot_index, domain, direct, total_upload, total_download, last_active_at)
+        VALUES (:dateMillis, :appKey, :host, :slotIndex, :domain, :direct, :totalUpload, :totalDownload, :lastActiveAt)
+        ON CONFLICT (date_millis, app_key, host, slot_index)
+        DO UPDATE SET
+            total_upload = total_upload + excluded.total_upload,
+            total_download = total_download + excluded.total_download,
+            domain = CASE WHEN domain = '' THEN excluded.domain ELSE domain END,
+            direct = MAX(direct, excluded.direct),
+            last_active_at = MAX(last_active_at, excluded.last_active_at)
+        """
+    )
+    protected abstract suspend fun upsertOneDomain(
+        dateMillis: Long,
+        appKey: String,
+        host: String,
+        slotIndex: Int,
+        domain: String,
+        direct: Boolean,
+        totalUpload: Long,
+        totalDownload: Long,
+        lastActiveAt: Long,
+    )
+
     private suspend fun upsertApp(entities: List<AppTrafficDailyEntity>) {
         for (e in entities) {
             upsertOneApp(e.dateMillis, e.appKey, e.slotIndex, e.packageName, e.appName, e.totalUpload, e.totalDownload, e.lastActiveAt)
@@ -164,11 +220,19 @@ abstract class TrafficStatisticsDao {
         }
     }
 
+    private suspend fun upsertDomain(entities: List<DomainTrafficDailyEntity>) {
+        for (e in entities) {
+            upsertOneDomain(e.dateMillis, e.appKey, e.host, e.slotIndex, e.domain, e.direct, e.totalUpload, e.totalDownload, e.lastActiveAt)
+        }
+    }
+
     /** 复合键，用于预合并应用差异。 */
     private data class AppKey(val dateMillis: Long, val appKey: String, val slotIndex: Int)
 
     /** 用于预合并路由增量的组合键。*/
     private data class RouteKey(val dateMillis: Long, val appKey: String, val routeKey: String, val slotIndex: Int)
+
+    private data class DomainKey(val dateMillis: Long, val appKey: String, val host: String, val slotIndex: Int)
 
     // 结束区域
 
@@ -264,6 +328,26 @@ abstract class TrafficStatisticsDao {
         cutoffMillis: Long,
     ): List<AppRouteTrafficUsage>
 
+    /**
+     * 单个应用的域名聚合：按 `domain` 分组求和；`direct` 取并集（任一直连行为即为 true），
+     * 排序与线路一致（总字节降序、最近活跃降序）。
+     */
+    @Query(
+        """
+        SELECT domain AS domain,
+               SUM(total_upload) AS totalUpload,
+               SUM(total_download) AS totalDownload,
+               MAX(direct) AS direct,
+               MAX(last_active_at) AS lastActiveAt
+        FROM domain_traffic_daily
+        WHERE app_key = :appKey AND date_millis >= :cutoffMillis
+        GROUP BY domain
+        ORDER BY (SUM(total_upload) + SUM(total_download)) DESC,
+                 MAX(last_active_at) DESC
+        """
+    )
+    abstract suspend fun getDomainUsages(appKey: String, cutoffMillis: Long): List<DomainTrafficUsage>
+
     // 结束区域
 
     // 区域保留与清除
@@ -272,6 +356,7 @@ abstract class TrafficStatisticsDao {
     open suspend fun deleteOlderThan(cutoffMillis: Long) {
         deleteAppOlderThan(cutoffMillis)
         deleteRouteOlderThan(cutoffMillis)
+        deleteDomainOlderThan(cutoffMillis)
     }
 
     @Query("DELETE FROM app_traffic_daily WHERE date_millis < :cutoffMillis")
@@ -280,10 +365,14 @@ abstract class TrafficStatisticsDao {
     @Query("DELETE FROM route_traffic_daily WHERE date_millis < :cutoffMillis")
     protected abstract suspend fun deleteRouteOlderThan(cutoffMillis: Long): Int
 
+    @Query("DELETE FROM domain_traffic_daily WHERE date_millis < :cutoffMillis")
+    protected abstract suspend fun deleteDomainOlderThan(cutoffMillis: Long): Int
+
     @Transaction
     open suspend fun clearAll() {
         clearAllApp()
         clearAllRoute()
+        clearAllDomain()
     }
 
     @Query("DELETE FROM app_traffic_daily")
@@ -291,6 +380,9 @@ abstract class TrafficStatisticsDao {
 
     @Query("DELETE FROM route_traffic_daily")
     protected abstract suspend fun clearAllRoute()
+
+    @Query("DELETE FROM domain_traffic_daily")
+    protected abstract suspend fun clearAllDomain()
 
     // 结束区域
 }

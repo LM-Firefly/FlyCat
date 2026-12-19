@@ -25,6 +25,7 @@ import android.content.Intent
 import android.os.IBinder
 import com.github.lmfirefly.flycat.core.Global
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
+import com.github.lmfirefly.flycat.core.model.traffic.UsageBatchCodec
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroupPayload
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimePhase
@@ -161,6 +162,12 @@ class RootTunRootService : RootService() {
 
     override fun drainClosedConnectionsJson(): String =
         ConnectionSnapshotCodec.encodeConnectionList(runtime.drainClosedConnections())
+
+        override fun takeUsageJson(): String = UsageBatchCodec.encode(runtime.takeUsage())
+
+        override fun ackUsage(id: Long) = runtime.ackUsage(id)
+
+        override fun stopUsage() = runtime.stopUsage()
 
         override fun queryAllProxyGroupsJson(excludeNotSelectable: Boolean): String = binderTimed {
             // 以与原生端一致的分隔符布局重编码（结果经过滤/映射，非字节透传），免去几百 KB 的 kotlinx JSON 重序列化；对端 ProxyGroupPayload.decodeGroups 自带 JSON 回退。

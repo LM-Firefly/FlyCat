@@ -54,6 +54,9 @@ data class AppTrafficDeltaRecord(
     val downloadDelta: Long,
     val routeKey: String? = null,
     val routeLabel: String? = null,
+    val domain: String? = null,
+    val host: String? = null,
+    val direct: Boolean = false,
 )
 
 object TrafficStatisticsBuckets {
@@ -72,6 +75,17 @@ data class AppRouteTrafficUsage(
     val routeLabel: String,
     val totalUpload: Long = 0L,
     val totalDownload: Long = 0L,
+    val lastActiveAt: Long = 0L,
+) {
+    val totalBytes: Long get() = totalUpload + totalDownload
+}
+
+@Serializable
+data class DomainTrafficUsage(
+    val domain: String,
+    val totalUpload: Long = 0L,
+    val totalDownload: Long = 0L,
+    val direct: Boolean = false,
     val lastActiveAt: Long = 0L,
 ) {
     val totalBytes: Long get() = totalUpload + totalDownload

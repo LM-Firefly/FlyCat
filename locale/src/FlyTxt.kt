@@ -3523,6 +3523,12 @@ public object FlyTxt {
             public val EmptyApps: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Section.EmptyApps
             @androidx.compose.runtime.Composable
             public fun EmptyApps(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Section.EmptyApps else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Section.EmptyApps, *args)
+            public val RouteTraffic: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Section.RouteTraffic
+            @androidx.compose.runtime.Composable
+            public fun RouteTraffic(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Section.RouteTraffic else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Section.RouteTraffic, *args)
+            public val DomainTraffic: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Section.DomainTraffic
+            @androidx.compose.runtime.Composable
+            public fun DomainTraffic(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.TrafficStatistics.Section.DomainTraffic else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.TrafficStatistics.Section.DomainTraffic, *args)
         }
         public object Metric {
             public val Download: String get() = FlyLocaleManager.activeStrings.TrafficStatistics.Metric.Download
