@@ -285,7 +285,7 @@ internal class ProxyGroupManager(
         }
     }
     fun publishProxyGroups(groups: List<ProxyGroupInfo>, cacheForPreview: Boolean) {
-        // Quick structural check: skip expensive enrich if raw groups haven't changed.
+        // 快速结构检查：原始分组未变化时跳过昂贵的 enrich。
         val rawHash = hashProxyGroups(groups)
         val normalizedGroups = if (rawHash == lastRawGroupsHash && _proxyGroups.value.isNotEmpty()) {
             _proxyGroups.value
@@ -485,6 +485,8 @@ internal class ProxyGroupManager(
             hash = hash * 31 + group.name.hashCode()
             hash = hash * 31 + group.type.hashCode()
             hash = hash * 31 + group.now.hashCode()
+            // fixed 参与哈希：否则「只改了 pin」的乐观更新会被 rawHash 守卫整批回退，pin 标记要等内核刷新才出现/消失。
+            hash = hash * 31 + group.fixed.hashCode()
             hash = hash * 31 + group.hidden.hashCode()
             hash = hash * 31 + group.proxies.size
             for (proxy in group.proxies) {
@@ -524,7 +526,7 @@ internal class ProxyGroupManager(
         return null
     }
 
-    // ── Inlined ProxyGroupPreviewCache ──────────────────────────────────
+    // ── 内联的 ProxyGroupPreviewCache（预览缓存） ───────────────────────
 
     private fun previewCacheStore(
         profile: Profile,
@@ -565,7 +567,7 @@ internal class ProxyGroupManager(
         )
     }
 
-    // ── Inlined ProxyGroupInteraction ───────────────────────────────────
+    // ── 内联的 ProxyGroupInteraction（分组交互） ────────────────────────
 
     suspend fun queryProxyGroupNames(excludeNotSelectable: Boolean = false): List<String> {
         return router!!.dispatch(
@@ -771,7 +773,9 @@ internal class ProxyGroupManager(
         val updatedGroups = currentGroups.map { info ->
             if (info.name != group) return@map info
             val nextNow = if (desired.isNotEmpty()) desired else info.now.trim()
-            info.copy(now = nextNow, fixed = desired)
+            // 只有可固定组（URLTest/Fallback/Smart）才有 fixed；Selector 的普通选择不能写 pin，否则标记会先出现、再被内核刷新（Selector 无 fixed）清掉。
+            val nextFixed = if (info.type in Proxy.Type.pinnable) desired else info.fixed
+            info.copy(now = nextNow, fixed = nextFixed)
         }
         publishProxyGroups(attachChainPaths(updatedGroups), cacheForPreview = true)
     }

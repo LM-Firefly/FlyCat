@@ -23,9 +23,12 @@ package com.github.lmfirefly.flycat.runtime.service.session
 
 import android.content.Context
 import android.content.Intent
+import com.github.lmfirefly.flycat.core.Clash
 import com.github.lmfirefly.flycat.core.Global
 import com.github.lmfirefly.flycat.core.model.OverrideSpec
+import com.github.lmfirefly.flycat.core.model.proxy.Proxy
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
+import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
 import com.github.lmfirefly.flycat.runtime.api.constants.Intents.actionClashRequestStop
 import com.github.lmfirefly.flycat.runtime.api.contract.ProxyServiceContracts
 import com.github.lmfirefly.flycat.runtime.api.session.LocalRuntimeSessionHelpers
@@ -34,16 +37,15 @@ import com.github.lmfirefly.flycat.runtime.api.session.SpecMode
 import com.github.lmfirefly.flycat.runtime.service.StatusProvider
 import com.github.lmfirefly.flycat.runtime.service.android.TunService
 import com.github.lmfirefly.flycat.runtime.service.config.ServiceStore
+import com.github.lmfirefly.flycat.runtime.service.records.SelectionDao
 import com.github.lmfirefly.flycat.runtime.service.session.spec.CompiledConfigPipeline
 import com.github.lmfirefly.flycat.runtime.service.session.spec.SessionRuntimeSpecFactory
+import java.util.UUID
+import timber.log.Timber
 
 /**
- * runtime:service-side implementation of [LocalRuntimeSessionHelpers].
- *
- * Delegates to the existing service-layer collaborators (ServiceStore,
- * SessionRuntimeSpecFactory, CompiledConfigPipeline, RuntimeProxyGroupResolver)
- * so that ClashGateway in runtime:client does not need to import any
- * runtime:service classes directly.
+ * [LocalRuntimeSessionHelpers] 在 runtime:service 侧的实现。
+ * 委托给现有的服务层协作者（ServiceStore、SessionRuntimeSpecFactory、CompiledConfigPipeline、RuntimeProxyGroupResolver），使 runtime:client 的 ClashGateway 无需直接导入任何 runtime:service 类。
  */
 class LocalRuntimeSessionHelpersImpl(context: Context) : LocalRuntimeSessionHelpers {
     private val store = ServiceStore()
@@ -95,6 +97,42 @@ class LocalRuntimeSessionHelpersImpl(context: Context) : LocalRuntimeSessionHelp
                 SpecMode.RootTun -> runtimeSpecFactory.createRootTunSpec()
             }
         }.getOrNull()
+    }
+
+    /** VPN 本地路径不经过 [com.github.lmfirefly.flycat.runtime.service.session.SessionRuntime]，因此这里补齐它的选择记忆写入；否则旁载内核（Concord 不写 selected.bin）重启后丢失选择。 */
+    override fun patchSelector(group: String, name: String): Boolean {
+        val patched = Clash.patchSelector(group, name)
+        val profileUuid = activeProfileUuid?.let(UUID::fromString) ?: return patched
+        if (!patched) {
+            // 失败时内核保持原值：不删除记忆，避免瞬时失败抹掉旧选择。
+            return false
+        }
+        val refreshed = runCatching { Clash.queryGroup(group, ProxySort.Default) }
+            .onFailure { error -> Timber.w(error, "patchSelector: query group failed: %s", group) }
+            .getOrNull()
+        if (refreshed?.type == Proxy.Type.Selector) {
+            SelectionDao.upsertManualSelection(profileUuid, group, name)
+        }
+        return true
+    }
+
+    override fun patchForceSelector(group: String, name: String): Boolean {
+        val patched = Clash.patchForceSelector(group, name)
+        val profileUuid = activeProfileUuid?.let(UUID::fromString) ?: return patched
+        val refreshed = runCatching { Clash.queryGroup(group, ProxySort.Default) }
+            .onFailure { error -> Timber.w(error, "patchForceSelector: query group failed: %s", group) }
+            .getOrNull()
+        val supportsPinnedSelection = refreshed?.type?.let { type ->
+            type in Proxy.Type.pinnable
+        } == true
+        SelectionDao.persistForcePinnedSelection(
+            profileUUID = profileUuid,
+            proxyGroup = group,
+            requestedNode = name,
+            patched = patched,
+            supportsPinnedSelection = supportsPinnedSelection,
+        )
+        return patched
     }
 
     override fun stopLocalServices(packageName: String) {

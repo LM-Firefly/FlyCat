@@ -28,7 +28,7 @@ import com.github.lmfirefly.flycat.core.model.tunnel.TunConfig
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimeOwner
 import kotlinx.serialization.Serializable
 
-// ── RuntimeSpec ─────────────────────────────────────────────────────────
+// ── RuntimeSpec（运行时规格） ───────────────────────────────────────────
 
 @Serializable
 data class RuntimeSpec(
@@ -48,21 +48,18 @@ data class RuntimeSpec(
     val profileFingerprint: String = "",
 )
 
-// ── SpecMode ────────────────────────────────────────────────────────────
+// ── SpecMode（规格模式） ────────────────────────────────────────────────
 
 enum class SpecMode {
     Tun,
     RootTun,
 }
 
-// ── LocalRuntimeSessionHelpers ──────────────────────────────────────────
+// ── LocalRuntimeSessionHelpers（本地运行时会话辅助） ───────────────────
 
 /**
- * Delegates the local (non-remote, non-root) runtime session helpers that
- * ClashGateway uses for in-process proxy-group resolution and config preview.
- *
- * Implementations live in runtime:service; ClashGateway in runtime:client
- * consumes this interface via [com.github.lmfirefly.flycat.runtime.api.contract.RuntimeServiceContractRegistry].
+ * 本地（非远程、非 root）运行时会话辅助的委托接口，ClashGateway 用它做进程内代理分组解析与配置预览。
+ * 实现位于 runtime:service；runtime:client 的 ClashGateway 通过 [com.github.lmfirefly.flycat.runtime.api.contract.RuntimeServiceContractRegistry] 使用该接口。
  */
 interface LocalRuntimeSessionHelpers {
     val serviceRunning: Boolean
@@ -73,5 +70,9 @@ interface LocalRuntimeSessionHelpers {
     suspend fun resolvedGroups(spec: RuntimeSpec, excludeNotSelectable: Boolean, enrichLive: Boolean = true): List<ProxyGroup>
     suspend fun resolvedGroupNames(spec: RuntimeSpec, excludeNotSelectable: Boolean): List<String>
     fun createSpec(mode: SpecMode): RuntimeSpec?
+    /** 本地 VPN 运行时的 Selector 切换：执行内核选择并把结果记入选择记忆（与 SessionRuntime.patchSelector 同一份 SelectionDao，重启后由运行时恢复）。 */
+    fun patchSelector(group: String, name: String): Boolean
+    /** 本地 VPN 运行时的强制固定/取消固定：执行内核 patch 并记录 pin 记忆。 */
+    fun patchForceSelector(group: String, name: String): Boolean
     fun stopLocalServices(packageName: String)
 }

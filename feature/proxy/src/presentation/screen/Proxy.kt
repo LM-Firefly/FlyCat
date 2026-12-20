@@ -742,10 +742,14 @@ internal fun NodeListPage(
                     displayMode = displayMode,
                     groupIconLookup = { name -> groupMap[name]?.icon },
                     onProxyClick = { proxyName ->
-                        if (group.type == Proxy.Type.Selector) { onSelectProxy(group.name, proxyName) } else if (group.type == Proxy.Type.URLTest || group.type == Proxy.Type.Fallback) {
-                            val target = if (proxyName == group.fixed) "" else proxyName
-                            onForceSelectProxy(group.name, target)
-                        } else { onTestDelay() }
+                        when {
+                            group.type == Proxy.Type.Selector -> onSelectProxy(group.name, proxyName)
+                            group.type in Proxy.Type.pinnable -> {
+                                val target = if (proxyName == group.fixed) "" else proxyName
+                                onForceSelectProxy(group.name, target)
+                            }
+                            else -> onTestDelay()
+                        }
                     },
                     isDelayTesting = isTesting,
                     testingProxyNames = testingProxyNames,

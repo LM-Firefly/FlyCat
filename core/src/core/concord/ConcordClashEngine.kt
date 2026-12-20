@@ -88,10 +88,9 @@ import kotlinx.serialization.json.put
 import timber.log.Timber
 
 /**
- * Concord backend of [ClashEngine].
+ * [ClashEngine] 的 Concord 后端。
  *
- * Only the JSON-RPC protocol is spoken here: the native host owns the
- * `libconcord.so` session, and the config compiler stays the shared Rust one.
+ * 这里只使用 JSON-RPC 协议：`libconcord.so` 会话由原生宿主持有，配置编译仍复用共享的 Rust 编译器。
  */
 object ConcordClashEngine : ClashEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -117,7 +116,7 @@ object ConcordClashEngine : ClashEngine {
 
     private fun call(method: String, params: JsonObject = JsonObject(emptyMap())): JsonElement = rpc().call(method, params)
 
-    // ── Compilation ──────────────────────────────────────────────────────────
+    // ── 配置编译 ──────────────────────────────────────────────────────────────
 
     override fun compilePreview(request: CompileRequest): CompileResult = MihomoClashEngine.compilePreview(request)
 
@@ -127,9 +126,7 @@ object ConcordClashEngine : ClashEngine {
             return CompileRawSummary(success = false, error = compiled.error ?: "compile failed")
         }
         val home = Global.application.runtimeHomeDir.apply { mkdirs() }
-        // `config.apply` with a profile only takes proxies, groups and rules from it
-        // (everything else comes from the overlay), so the whole config is installed
-        // as the working profile instead.
+        // 带 profile 的 `config.apply` 只从中取 proxies、groups 和 rules（其余项来自 overlay），因此这里改为把整份配置作为工作 profile 安装。
         val profile = File(home, "config.yaml")
         profile.writeText(rewriteExternalPaths(home, compiled.finalYaml))
         val warnings = ArrayList<String>(compiled.warnings)
@@ -156,7 +153,7 @@ object ConcordClashEngine : ClashEngine {
     override fun compileAndInspectTunRouteExcludeAddress(request: CompileRequest): List<String> =
         MihomoClashEngine.compileAndInspectTunRouteExcludeAddress(request)
 
-    // ── Lifecycle ────────────────────────────────────────────────────────────
+    // ── 生命周期 ──────────────────────────────────────────────────────────────
 
     override fun reset() {
         runCatching { call("engine.stop") }
@@ -168,7 +165,7 @@ object ConcordClashEngine : ClashEngine {
         runCatching { call("core.releaseMemory") }
     }
 
-    // ── Tunnel state ────────────────────────────────────────────────────────
+    // ── 隧道状态 ──────────────────────────────────────────────────────────────
 
     override fun queryTunnelState(): TunnelState {
         val general = call("config.general").jsonObject
@@ -190,7 +187,7 @@ object ConcordClashEngine : ClashEngine {
         return (encodeTrafficValue(trafficTotalUp) shl 32) or encodeTrafficValue(trafficTotalDown)
     }
 
-    // ── Connections ─────────────────────────────────────────────────────────
+    // ── 连接 ──────────────────────────────────────────────────────────────────
 
     override fun queryConnections(): ConnectionSnapshot {
         ensureConnections()
@@ -211,7 +208,7 @@ object ConcordClashEngine : ClashEngine {
         return drained
     }
 
-    // ── Usage ledger ────────────────────────────────────────────────────────
+    // ── 用量台账 ──────────────────────────────────────────────────────────────
 
     override fun takeUsage(): UsageBatch? = runCatching {
         UsageBatchCodec.decode(call("usage.take").toString())
@@ -271,13 +268,13 @@ object ConcordClashEngine : ClashEngine {
         }
     }
 
-    // ── System notifications ────────────────────────────────────────────────
+    // ── 系统通知 ──────────────────────────────────────────────────────────────
 
     override fun notifyDnsChanged(dns: List<String>) = Unit
 
     override fun notifyTimeZoneChanged(name: String, offset: Int) = Unit
 
-    // ── TUN management ──────────────────────────────────────────────────────
+    // ── TUN 管理 ──────────────────────────────────────────────────────────────
 
     override fun startTun(
         fd: Int,
@@ -321,7 +318,7 @@ object ConcordClashEngine : ClashEngine {
 
     override fun stopRootTun() = Unit
 
-    // ── HTTP proxy ──────────────────────────────────────────────────────────
+    // ── HTTP 代理 ─────────────────────────────────────────────────────────────
 
     override fun startHttp(listenAt: String): String? = runCatching {
         val (host, port) = splitListenAt(listenAt)
@@ -337,7 +334,7 @@ object ConcordClashEngine : ClashEngine {
         runCatching { call("config.patch", buildJsonObject { put("mixedPort", JsonPrimitive(0)) }) }
     }
 
-    // ── Proxy groups ────────────────────────────────────────────────────────
+    // ── 代理分组 ──────────────────────────────────────────────────────────────
 
     override fun queryGroupNames(excludeNotSelectable: Boolean): List<String> {
         val snapshot = call("proxy.groups").jsonObject
@@ -365,7 +362,7 @@ object ConcordClashEngine : ClashEngine {
     override fun queryGroupsBatch(names: List<String>, sort: ProxySort): List<ProxyGroup> =
         names.mapNotNull { buildGroup(it, sort) }
 
-    // ── Health checks ───────────────────────────────────────────────────────
+    // ── 健康检查 ──────────────────────────────────────────────────────────────
 
     override fun healthCheck(name: String): CompletableDeferred<Unit> {
         val deferred = CompletableDeferred<Unit>()
@@ -414,7 +411,7 @@ object ConcordClashEngine : ClashEngine {
         result.jsonObject["value"]?.jsonPrimitive?.intOrNull ?: -1
     }.getOrDefault(-1)
 
-    // ── Configuration patching ─────────────────────────────────────────────
+    // ── 配置修改 ──────────────────────────────────────────────────────────────
 
     override fun patchTunnelMode(mode: TunnelState.Mode): Boolean {
         val raw = when (mode) {
@@ -430,14 +427,19 @@ object ConcordClashEngine : ClashEngine {
 
     override fun patchForceSelector(selector: String, name: String): Boolean = select(selector, name)
 
-    private fun select(group: String, name: String): Boolean = runCatching {
-        call("proxy.select", buildJsonObject {
-            put("group", JsonPrimitive(group))
-            put("proxy", JsonPrimitive(name))
-        })
-    }.isSuccess
+    private fun select(group: String, name: String): Boolean {
+        val ok = runCatching {
+            call("proxy.select", buildJsonObject {
+                put("group", JsonPrimitive(group))
+                put("proxy", JsonPrimitive(name))
+            })
+        }.isSuccess
+        // 分组快照缓存最多 1s：选择后不失效的话，紧接着的刷新会读到旧的 now/fixed 并覆盖乐观状态。
+        if (ok) groupsSnapshot = null
+        return ok
+    }
 
-    // ── Profile management ─────────────────────────────────────────────────
+    // ── 配置文件管理 ──────────────────────────────────────────────────────────
 
     override fun fetchAndValid(path: File, url: String, force: Boolean, reportStatus: (FetchStatus) -> Unit): CompletableDeferred<Unit> =
         CompletableDeferred<Unit>().apply {
@@ -446,7 +448,7 @@ object ConcordClashEngine : ClashEngine {
                     reportStatus(FetchStatus(FetchStatus.Action.FetchConfiguration, listOf(url), 0, 0))
                     val response = fetchClient.get(url)
                     check(response.status.isSuccess()) { "Profile request failed: ${response.status}" }
-                    // The runtime hands a staging directory; the profile itself lands in config.yaml.
+                    // 运行时传入的是暂存目录；profile 本身最终落在 config.yaml。
                     val target = if (path.isFile) path else File(path, "config.yaml")
                     target.parentFile?.mkdirs()
                     val temporary = File(target.parentFile, "${target.name}.download")
@@ -471,7 +473,7 @@ object ConcordClashEngine : ClashEngine {
             }
         }
 
-    // ── Providers ──────────────────────────────────────────────────────────
+    // ── 提供商 ────────────────────────────────────────────────────────────────
 
     override fun queryProviders(): List<Provider> {
         val providers = call("provider.list").jsonObject["providers"]?.jsonArray ?: return emptyList()
@@ -523,7 +525,7 @@ object ConcordClashEngine : ClashEngine {
         return deferred
     }
 
-    // ── Logging ────────────────────────────────────────────────────────────
+    // ── 日志 ──────────────────────────────────────────────────────────────────
 
     override fun subscribeLogcat(): ReceiveChannel<LogMessage> {
         unsubscribeLogcat()
@@ -553,7 +555,7 @@ object ConcordClashEngine : ClashEngine {
         logChannel?.close(); logChannel = null
     }
 
-    // ── Settings ───────────────────────────────────────────────────────────
+    // ── 设置 ──────────────────────────────────────────────────────────────────
 
     override fun setCustomUserAgent(userAgent: String) = Unit
 
@@ -574,7 +576,7 @@ object ConcordClashEngine : ClashEngine {
 
     override fun verifyPublicKeys(publicKeys: List<String>): Boolean = false
 
-    // ── Internals ──────────────────────────────────────────────────────────
+    // ── 内部实现 ──────────────────────────────────────────────────────────────
 
     private fun ensureTraffic() {
         if (trafficSub != 0L) return
@@ -783,10 +785,8 @@ object ConcordClashEngine : ClashEngine {
     private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     /**
-     * Concord only reads provider files inside its home directory (and refuses
-     * symlinks), while FlyCat keeps imported providers beside it under
-     * `files/imported`. Copy every referenced file into the home directory and
-     * point the path at the copy.
+     * Concord 只读取 home 目录内的 provider 文件（且拒绝符号链接），而 FlyCat 把导入的 provider 放在旁边的 `files/imported`。
+     * 这里把每个被引用的文件复制进 home 目录，并把路径改指向副本。
      */
     private fun rewriteExternalPaths(home: File, yaml: String): String {
         val homeCanonical = home.canonicalFile
@@ -801,8 +801,7 @@ object ConcordClashEngine : ClashEngine {
             if (resolved.startsWith(homeCanonical)) return@joinToString line
             val mapped = mappings.getOrPut(resolved.absolutePath) {
                 val target = File(mirror, "${mappings.size}-${resolved.name}")
-                // A provider that was never downloaded still needs an in-home path,
-                // otherwise the whole apply is rejected.
+                // 从未下载过的 provider 也需要一个 home 内的路径，否则整次 apply 会被拒绝。
                 if (resolved.isFile) {
                     mirror.mkdirs()
                     resolved.copyTo(target, overwrite = true)

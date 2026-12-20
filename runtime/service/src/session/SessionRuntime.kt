@@ -73,8 +73,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
-// Established runtime session seam (owner-token lifecycle + snapshot + core control); splitting
-// is tracked separately.
+// 既有的运行时会话接缝（owner token 生命周期 + 快照 + 内核控制）；进一步拆分另行跟踪。
 @Suppress("LargeClass")
 class SessionRuntime(
     private val host: RuntimeHost,
@@ -315,7 +314,7 @@ class SessionRuntime(
         val profileUuid = currentSnapshot.profileUuid?.let(UUID::fromString)
         return Clash.patchSelector(group, name).also { patched ->
             if (!patched) {
-                profileUuid?.let { SelectionDao.remove(it, group) }
+                // 失败时内核保持原值：保留选择记忆，避免瞬时失败抹掉旧选择。
                 return@also
             }
 
@@ -326,7 +325,7 @@ class SessionRuntime(
                 val refreshedGroup = refreshRuntimeProxyGroup(group)
                 if (refreshedGroup?.type == Proxy.Type.Selector) {
                     profileUuid?.let { SelectionDao.upsertManualSelection(it, group, name) }
-                } else {
+                } else if (refreshedGroup != null) {
                     profileUuid?.let { SelectionDao.remove(it, group) }
                 }
             }
@@ -340,7 +339,7 @@ class SessionRuntime(
             if (currentSnapshot.phase == RuntimePhase.Running || currentSnapshot.phase == RuntimePhase.Starting) {
                 val refreshedGroup = refreshRuntimeProxyGroup(group)
                 supportsPinnedSelection = refreshedGroup?.let {
-                    it.type == Proxy.Type.URLTest || it.type == Proxy.Type.Fallback
+                    it.type in Proxy.Type.pinnable
                 } == true
             }
             SelectionDao.persistForcePinnedSelection(
@@ -686,14 +685,11 @@ class SessionRuntime(
     }
 
     private fun teardownCore() {
-        // The Go core is process-wide but SessionRuntime instances are per-service. During a
-        // service handover the replacement session claims ownership first; a late teardown
-        // from the outgoing session (async destroy) must not kill the live core underneath it.
+        // Go 内核是进程级的，而 SessionRuntime 实例是按服务创建的。服务交接时，接替的会话会先声明所有权；旧会话的延迟销毁不能把仍在运行的核杀掉。
         val owner = coreOwner
         if (owner !== this && owner != null) return
         coreOwner = null
-        // The compiled tun package lists mirror the loaded config; drop them with the core so a
-        // stale profile's lists never drive per-app routing in the next session.
+        // 编译出的 tun 包名列表镜像已加载的配置；随内核一起清掉，避免旧配置的列表在下一个会话里继续驱动分应用路由。
         CompiledTunPackages.clear()
         // 清除过时的流量数据，以便下一次会话的通知从零开始，而不是继承上一次会话的最后数值。
         TrafficPushHub.reset()
@@ -804,8 +800,7 @@ class SessionRuntime(
     private companion object {
         private const val PROXY_GROUP_READY_RETRY_COUNT = 10
         private const val PROXY_GROUP_READY_RETRY_DELAY_MS = 200L
-
-        /** The session instance currently owning the process-wide Go core. */
+        /** 当前持有进程级 Go 内核的会话实例。 */
         @Volatile private var coreOwner: SessionRuntime? = null
     }
 

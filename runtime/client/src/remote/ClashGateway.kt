@@ -69,9 +69,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Single gateway for the mihomo control surface. Dispatches between the remote External Controller,
- * the root runtime, and the in-process local core, with the local branch driving [Clash] (and the
- * proxy-group resolver) directly — there is no separate `ClashManager` delegation layer.
+ * mihomo 控制面的唯一网关。在远程 External Controller、root 运行时与进程内本地内核之间分发；
+ * 本地分支直接驱动 [Clash]（以及代理分组解析器）——不再有独立的 `ClashManager` 委托层。
  */
 class ClashGateway(
     context: Context,
@@ -227,13 +226,14 @@ class ClashGateway(
     )
 
     override suspend fun patchSelector(group: String, name: String): Boolean = dispatchSuspend(
-        localCall = { withContext(Dispatchers.IO) { Clash.patchSelector(group, name) } },
+        // 本地路径经 sessionHelpers 落选择记忆：旁载内核（Concord）不写自己的 selected.bin，直接调用 Clash 会让重启后的选中状态丢失。
+        localCall = { withContext(Dispatchers.IO) { sessionHelpers.patchSelector(group, name) } },
         rootCall = { withContext(Dispatchers.IO) { RootTunController.patchSelector(appContext, group, name) } },
         remoteCall = { remote.patchSelector(group, name) },
     )
 
     override suspend fun patchForceSelector(group: String, name: String): Boolean = dispatchSuspend(
-        localCall = { withContext(Dispatchers.IO) { Clash.patchForceSelector(group, name) } },
+        localCall = { withContext(Dispatchers.IO) { sessionHelpers.patchForceSelector(group, name) } },
         rootCall = { withContext(Dispatchers.IO) { RootTunController.patchForceSelector(appContext, group, name) } },
         remoteCall = { remote.patchForceSelector(group, name) },
     )
@@ -331,7 +331,7 @@ class ClashGateway(
         }
     }
 
-    /** In-process logcat subscription (formerly `ClashManager.setLogObserver`). */
+    /** 进程内 logcat 订阅（原 `ClashManager.setLogObserver`）。 */
     private fun setLocalLogObserver(observer: ILogObserver?) {
         synchronized(this) {
             logReceiver?.apply {
