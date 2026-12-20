@@ -79,7 +79,6 @@ import com.github.lmfirefly.flycat.presentation.component.layout.rememberStandal
 import com.github.lmfirefly.flycat.presentation.component.misc.PreferenceArrowItem
 import com.github.lmfirefly.flycat.presentation.component.misc.PreferenceEnumItem
 import com.github.lmfirefly.flycat.presentation.component.misc.PreferenceSwitchItem
-import com.github.lmfirefly.flycat.presentation.component.misc.PreferenceValueItem
 import com.github.lmfirefly.flycat.presentation.component.misc.Title
 import com.github.lmfirefly.flycat.presentation.component.navigation.LocalNavigator
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
@@ -92,6 +91,7 @@ import com.github.lmfirefly.flycat.ui.platform.AppIconUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SliderDefaults
@@ -527,7 +527,7 @@ private fun MoeQuotePreferenceItem(
         focusManager.clearFocus()
         showEditDialog.value = false
     }
-    PreferenceValueItem(
+    BasicComponent(
         title = title,
         summary = summary,
         onClick = {
