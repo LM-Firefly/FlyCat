@@ -164,7 +164,7 @@ fun AppActionBottomSheet(
     val wrappedStartAction: (@Composable () -> Unit)? = if (startAction == null) { null } else { { CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) { startAction() } } }
     val wrappedEndAction: (@Composable () -> Unit)? = if (endAction == null) { null } else { { CompositionLocalProvider(LocalGlassBackdrop provides pageWallpaperBackdrop) { endAction() } } }
     // 标题带内嵌行（如代理弹层的组名标签栏与链路条）：绘制在渐进模糊带之上，不参与正文滚动。
-    // 槽内容必须始终非空且实例稳定：miuix 0.9.5-rc06 的 header 子组合槽只在首次组合时取内容，参数由空变为非空不会重建（发布的 aar 里 remember 键实际未包含该 lambda），因此把 null→非空的切换放进槽内部，由快照状态失效驱动槽内重组。
+    // 槽内容必须始终非空且实例稳定：miuix 0.9.5-rc06 的 header 子组合槽只在首次组合时取内容，参数由空变为非空不会重建（发布的 aar 里 remember 键实际未包含该 lambda），因此把 null→非空的切换放进槽内部，由快照状态失效驱动槽内重组。钉到 0.9.5-rc07 后仍保留该写法（编译已过；若上游已修可再评估删特化）。
     val currentHeaderBottomContent = rememberUpdatedState(headerBottomContent)
     val currentSheetBackdrop = rememberUpdatedState(pageWallpaperBackdrop)
     val wrappedHeaderBottomContent: @Composable () -> Unit = remember {

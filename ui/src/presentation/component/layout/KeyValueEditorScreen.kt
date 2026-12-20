@@ -58,7 +58,6 @@ import com.github.lmfirefly.flycat.presentation.component.layout.EditorScaffold
 import com.github.lmfirefly.flycat.presentation.component.layout.ScreenLazyColumn
 import com.github.lmfirefly.flycat.presentation.component.layout.combinePaddingValues
 import com.github.lmfirefly.flycat.presentation.component.layout.rememberStandalonePageMainPadding
-import com.github.lmfirefly.flycat.presentation.component.misc.PreferenceValueItem
 import com.github.lmfirefly.flycat.presentation.component.misc.Title
 import com.github.lmfirefly.flycat.presentation.component.navigation.NavigationBackIcon
 import com.github.lmfirefly.flycat.presentation.icon.FlyCat
@@ -67,6 +66,7 @@ import com.github.lmfirefly.flycat.presentation.icon.flycat.BadgePlus
 import com.github.lmfirefly.flycat.presentation.navigation.Navigator
 import com.github.lmfirefly.flycat.presentation.theme.themeCardCornerRadius
 import kotlinx.coroutines.flow.drop
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import java.util.UUID
@@ -617,7 +617,7 @@ private fun RuleEditorDialog(title: String, onDismiss: () -> Unit, onConfirm: (S
             modifier = Modifier.fillMaxWidth(),
         )
         if (supportsRuleExtra(ruleType)) {
-            PreferenceValueItem(
+            BasicComponent(
                 modifier = rowModifier,
                 title = FlyTxt.Component.Editor.Rule.Src,
                 summary = null,
@@ -629,7 +629,7 @@ private fun RuleEditorDialog(title: String, onDismiss: () -> Unit, onConfirm: (S
                     )
                 },
             )
-            PreferenceValueItem(
+            BasicComponent(
                 modifier = rowModifier,
                 title = FlyTxt.Component.Editor.Rule.NoResolve,
                 summary = null,
