@@ -121,7 +121,8 @@ class ConcordRpcClient(private val json: Json = Json { ignoreUnknownKeys = true 
             runBlocking { withTimeout(timeoutMs) { deferred.await() } }
         } catch (error: Throwable) {
             pending.remove(id)
-            throw error
+            // 带上方法名：内核的 invalid_params 等错误本身不说明是哪个 RPC。
+            if (error is ConcordRpcException) throw ConcordRpcException("$method: ${error.message}") else throw error
         }
     }
 

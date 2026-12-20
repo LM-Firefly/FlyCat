@@ -38,12 +38,22 @@ import com.arkivanov.decompose.router.stack.pushNew
 class Navigator(initial: List<Any> = emptyList()) {
     val backStack = mutableStateListOf<Any>().apply { addAll(initial) }
     val navigation = StackNavigation<Any>()
-    /** Pushes [key] onto the stack unless it is already on top (mirrors launchSingleTop). */
+    /**
+     * 将 [key] 压入栈中。如果栈的更下方已存在该路由，则将其弹回（pop back）到该处：
+     * Decompose 会拒绝重复的配置，而跨维度遍历（应用 → 域名 → 同一应用）否则会导致 "Configurations must be unique" 崩溃。
+     */
     fun push(key: Any) {
-        if (backStack.lastOrNull() != key) {
-            backStack.add(key)
-            navigation.pushNew(key)
+        val existing = backStack.indexOfLast { it == key }
+        if (existing >= 0) {
+            if (existing == backStack.lastIndex) return
+            val target = backStack.take(existing + 1)
+            backStack.clear()
+            backStack.addAll(target)
+            navigation.navigate { target }
+            return
         }
+        backStack.add(key)
+        navigation.pushNew(key)
     }
 
     /** Pops the top entry. The root entry is never popped. Returns true if a pop happened. */

@@ -45,6 +45,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.lmfirefly.flycat.core.contract.TrafficStatisticsRepository
+import com.github.lmfirefly.flycat.core.contract.AppIdentityReader
 import com.github.lmfirefly.flycat.core.model.traffic.UsageDimension
 import com.github.lmfirefly.flycat.core.model.traffic.UsageItem
 import com.github.lmfirefly.flycat.core.model.traffic.UsageRank
@@ -68,6 +69,9 @@ import com.github.lmfirefly.flycat.presentation.component.navigation.TopBar
 import com.github.lmfirefly.flycat.presentation.icon.MiuixSymbol
 import com.github.lmfirefly.flycat.presentation.theme.LocalTopBarBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.AppTheme
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.koin.compose.koinInject
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -237,6 +241,7 @@ fun UsageDetailContent(
     onOpenDetail: (UsageDimension, String, Long, Long, String) -> Unit,
 ) {
     val repository = koinInject<TrafficStatisticsRepository>()
+    val identityReader = koinInject<AppIdentityReader>()
     val scrollBehavior = MiuixScrollBehavior()
     val spacing = AppTheme.spacing
     val item = remember(dimension, name) { UsageItem(dimension, name) }
@@ -246,6 +251,9 @@ fun UsageDetailContent(
     val rangeSum by rangeSumFlow.collectAsStateWithLifecycle(initialValue = UsageSum.empty)
     val sharePercent = if (rangeSum.total > 0L) (sum.total * 100 / rangeSum.total).toInt() else 0
     val packageName = remember(name) { name.removePrefix("package:").takeIf { name.startsWith("package:") } }
+    val displayName = remember(dimension, name, identityReader) {
+        if (dimension == UsageDimension.App) identityReader.resolve(appMetadata(name)).appName else name
+    }
     GlassScaffold(
         topBar = {
             TopBar(
@@ -269,13 +277,16 @@ fun UsageDetailContent(
                     Box(modifier = Modifier.padding(start = spacing.space16, end = spacing.space16, top = spacing.space12)) {
                         Card(modifier = Modifier.fillMaxWidth(), applyHorizontalPadding = false) {
                             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.space14, vertical = spacing.space14)) {
-                                Text(
-                                    text = UsageRank(name = name, appName = null, packageName = packageName).shownName(dimension),
-                                    style = MiuixTheme.textStyles.title3,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                )
-                                Text(text = "$sharePercent%", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
+                            Text(
+                                text = displayName,
+                                style = MiuixTheme.textStyles.title3,
+                                color = MiuixTheme.colorScheme.onSurface,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            )
+                            if (dimension == UsageDimension.App && packageName != null) {
+                                Text(text = packageName, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            }
+                            Text(text = "$sharePercent%", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -358,3 +369,12 @@ private fun partDimensions(dimension: UsageDimension): List<UsageDimension> = wh
 private const val DETAIL_PART_LIMIT = 5
 
 private const val ALL_LIMIT = 2000
+
+/** 把台账里的 appKey 还原成身份解析器认识的 metadata。 */
+private fun appMetadata(appKey: String): JsonObject = buildJsonObject {
+    when {
+        appKey.startsWith("package:") -> put("packageName", appKey.removePrefix("package:"))
+        appKey.startsWith("uid:") -> appKey.removePrefix("uid:").toIntOrNull()?.let { put("uid", it) }
+        appKey.startsWith("process:") -> put("process", appKey.removePrefix("process:"))
+    }
+}

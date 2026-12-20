@@ -133,7 +133,15 @@ object ConcordClashEngine : ClashEngine {
         val profile = File(home, "config.yaml")
         profile.writeText(rewriteExternalPaths(home, compiled.finalYaml))
         val warnings = ArrayList<String>(compiled.warnings)
-        val applied = call("config.apply", JsonObject(emptyMap()))
+        // 新内核要求显式来源：整份配置作为一个 whole 文件应用。
+        // 旧内核没有 source 字段，但会忽略未知字段并继续按 home 下的 config.yaml 应用。
+        val applied = call("config.apply", buildJsonObject {
+            put("source", buildJsonObject {
+                put("whole", buildJsonObject {
+                    put("path", JsonPrimitive(profile.absolutePath))
+                })
+            })
+        })
         (applied as? JsonObject)?.get("warnings")?.jsonArray?.forEach { warning ->
             val entry = warning as? JsonObject ?: return@forEach
             warnings += entry["message"]?.jsonPrimitive?.contentOrNull ?: warning.toString()
