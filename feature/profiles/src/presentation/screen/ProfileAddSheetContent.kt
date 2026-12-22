@@ -63,6 +63,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.github.lmfirefly.flycat.core.util.crypto.AgeKeyCrypto
@@ -328,14 +331,30 @@ private fun ManualProfileContent(
                 }
             }
         } else {
-            GlassTextField(
-                state = fileNameState,
-                label = FlyTxt.ProfilesPage.Input.SelectFile,
-                useLabelAsPlaceholder = true,
-                readOnly = true,
-                enabled = false,
-                modifier = Modifier.fillMaxWidth().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onPickFile),
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                GlassTextField(
+                    state = fileNameState,
+                    label = FlyTxt.ProfilesPage.Input.SelectFile,
+                    useLabelAsPlaceholder = true,
+                    readOnly = true,
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                // 覆盖层承接点击：禁用态输入框会吞掉指针事件，clickable 直接挂在输入框上不会触发。
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            role = Role.Button,
+                            onClick = onPickFile,
+                        )
+                        .semantics {
+                            contentDescription = FlyTxt.ProfilesPage.Input.SelectFile
+                        },
+                )
+            }
         }
         // Age public key (read-only, derived from private key)
         Column(verticalArrangement = Arrangement.spacedBy(UiDp.dp4)) {
