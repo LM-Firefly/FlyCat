@@ -26,6 +26,7 @@ import com.github.lmfirefly.flycat.core.model.AccessControlMode
 import com.github.lmfirefly.flycat.core.model.AppBackgroundStyle
 import com.github.lmfirefly.flycat.core.model.AppColorTheme
 import com.github.lmfirefly.flycat.core.model.AppLanguage
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.NotificationLineContent
 import com.github.lmfirefly.flycat.core.model.ThemeMode
 import com.github.lmfirefly.flycat.core.model.WifiAutomationFallbackAction
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.SharedFlow
 /** Contract for network settings consumed by runtime and feature modules. */
 interface NetworkSettingsReader {
     val runMode: Preference<RunMode>
+    val controlChannel: Preference<ControlChannel>
     val bypassPrivateNetwork: Preference<Boolean>
     val dnsHijack: Preference<Boolean>
     val allowBypass: Preference<Boolean>

@@ -1057,6 +1057,9 @@ public data class FlyStrings_NetworkSettings_Advanced(
 
 public data class FlyStrings_NetworkSettings_Kernel(
     public val ActiveTitle: String,
+    public val ControlChannelTitle: String,
+    public val ControlChannelIpcFirst: String,
+    public val ControlChannelHttp: String,
     public val RefreshTitle: String,
     public val CustomTitle: String,
     public val CustomMethodTitle: String,

@@ -26,6 +26,7 @@ import com.github.lmfirefly.flycat.core.model.AccessControlMode
 import com.github.lmfirefly.flycat.core.model.AppBackgroundStyle
 import com.github.lmfirefly.flycat.core.model.AppColorTheme
 import com.github.lmfirefly.flycat.core.model.AppLanguage
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.NotificationLineContent
 import com.github.lmfirefly.flycat.core.model.RemoteBackend
 import com.github.lmfirefly.flycat.core.model.ThemeMode
@@ -125,6 +126,7 @@ data class AppSettingsBackup(
 @Serializable
 data class NetworkSettingsBackup(
     val runMode: RunMode = RunMode.VpnService,
+    val controlChannel: ControlChannel = ControlChannel.IpcFirst,
     val bypassPrivateNetwork: Boolean = true,
     val dnsHijack: Boolean = true,
     val allowBypass: Boolean = true,

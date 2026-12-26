@@ -192,6 +192,7 @@ class BackupRepository(
         ),
         networkSettings = NetworkSettingsBackup(
             runMode = networkSettings.runMode.value,
+            controlChannel = networkSettings.controlChannel.value,
             bypassPrivateNetwork = networkSettings.bypassPrivateNetwork.value,
             dnsHijack = networkSettings.dnsHijack.value,
             allowBypass = networkSettings.allowBypass.value,
@@ -376,6 +377,7 @@ class BackupRepository(
         )
         refreshAfterRawStoreClear(
             networkSettings.runMode,
+            networkSettings.controlChannel,
             networkSettings.bypassPrivateNetwork,
             networkSettings.dnsHijack,
             networkSettings.allowBypass,
@@ -477,6 +479,7 @@ class BackupRepository(
 
     private fun applyNetworkSettings(value: NetworkSettingsBackup) {
         networkSettings.runMode.set(value.runMode)
+        networkSettings.controlChannel.set(value.controlChannel)
         networkSettings.bypassPrivateNetwork.set(value.bypassPrivateNetwork)
         networkSettings.dnsHijack.set(value.dnsHijack)
         networkSettings.allowBypass.set(value.allowBypass)

@@ -31,6 +31,7 @@ import com.github.lmfirefly.flycat.core.contract.Preference
 import com.github.lmfirefly.flycat.core.kernel.KernelManager
 import com.github.lmfirefly.flycat.core.model.AccessControlMode
 import com.github.lmfirefly.flycat.core.model.AccessControlImportStrategy
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunStack
@@ -63,6 +64,7 @@ class NetworkSettingsViewModel(
 ) : AndroidViewModel(application) {
 
     val runMode: Preference<RunMode> = settings.runMode
+    val controlChannel: Preference<ControlChannel> = settings.controlChannel
     val bypassPrivateNetwork: Preference<Boolean> = settings.bypassPrivateNetwork
     val ebpfBypassCn: Preference<Boolean> = settings.ebpfBypassCn
     val dnsHijack: Preference<Boolean> = settings.dnsHijack
@@ -330,6 +332,10 @@ class NetworkSettingsViewModel(
 
     fun onTunStackChange(stack: TunStack) {
         controller.setAndRestartIfNeeded(tunStack, stack)
+    }
+
+    fun onControlChannelChange(channel: ControlChannel) {
+        controller.setAndRestartIfNeeded(controlChannel, channel)
     }
 
     fun onTunAutoRouteChange(enabled: Boolean) {

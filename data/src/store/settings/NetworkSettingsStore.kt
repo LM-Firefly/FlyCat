@@ -24,6 +24,7 @@ package com.github.lmfirefly.flycat.data.store
 import com.github.lmfirefly.flycat.core.contract.NetworkSettingsReader
 import com.github.lmfirefly.flycat.core.model.AccessControlImportStrategy
 import com.github.lmfirefly.flycat.core.model.AccessControlMode
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.WifiAutomationFallbackAction
 import com.github.lmfirefly.flycat.core.model.WifiAutomationRule
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
@@ -57,6 +58,7 @@ class NetworkSettingsStore(externalMmkv: MMKV) : MMKVPreference(externalMmkv = e
         }
     }
     override val runMode by enumFlow(RunMode.VpnService)
+    override val controlChannel by enumFlow(ControlChannel.IpcFirst)
     override val bypassPrivateNetwork by boolFlow(true)
     override val ebpfBypassCn by boolFlow(false)
     override val dnsHijack by boolFlow(true)

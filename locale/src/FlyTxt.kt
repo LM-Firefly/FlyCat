@@ -2070,6 +2070,15 @@ public object FlyTxt {
             public val ActiveTitle: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ActiveTitle
             @androidx.compose.runtime.Composable
             public fun ActiveTitle(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ActiveTitle else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ActiveTitle, *args)
+            public val ControlChannelTitle: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelTitle
+            @androidx.compose.runtime.Composable
+            public fun ControlChannelTitle(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelTitle else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelTitle, *args)
+            public val ControlChannelIpcFirst: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelIpcFirst
+            @androidx.compose.runtime.Composable
+            public fun ControlChannelIpcFirst(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelIpcFirst else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelIpcFirst, *args)
+            public val ControlChannelHttp: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelHttp
+            @androidx.compose.runtime.Composable
+            public fun ControlChannelHttp(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelHttp else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.ControlChannelHttp, *args)
             public val RefreshTitle: String get() = FlyLocaleManager.activeStrings.NetworkSettings.Kernel.RefreshTitle
             @androidx.compose.runtime.Composable
             public fun RefreshTitle(vararg args: Any?): String = if (args.isEmpty()) FlyLocaleManager.activeStrings.NetworkSettings.Kernel.RefreshTitle else String.format(java.util.Locale.getDefault(), FlyLocaleManager.activeStrings.NetworkSettings.Kernel.RefreshTitle, *args)
