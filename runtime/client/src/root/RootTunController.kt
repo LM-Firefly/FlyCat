@@ -33,8 +33,6 @@ import com.github.lmfirefly.flycat.core.model.RuntimeRule
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroupPayload
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
-import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
-import com.github.lmfirefly.flycat.core.model.traffic.UsageBatchCodec
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimePhase
@@ -282,18 +280,6 @@ object RootTunController {
 
     suspend fun drainClosedConnections(context: Context): List<ConnectionInfo> = remoteCall(context) { service ->
         ConnectionSnapshotCodec.decodeConnectionList(service.drainClosedConnectionsJson())
-    }
-
-    suspend fun takeUsage(context: Context): UsageBatch? = remoteCall(context) { service ->
-        UsageBatchCodec.decode(service.takeUsageJson())
-    }
-
-    suspend fun ackUsage(context: Context, id: Long) {
-        remoteCall(context = context, onBinderFailure = {}) { service -> service.ackUsage(id) }
-    }
-
-    suspend fun stopUsage(context: Context) {
-        remoteCall(context = context, onBinderFailure = {}) { service -> service.stopUsage() }
     }
 
     suspend fun queryProxyGroupNames(

@@ -19,13 +19,14 @@
  *
  */
 
-package com.github.lmfirefly.flycat.core.bridge
+package com.github.lmfirefly.flycat.core.model
 
-import androidx.annotation.Keep
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 
-@Keep
-interface TunInterface {
-    fun markSocket(fd: Int)
-
-    fun querySocketOwner(protocol: Int, source: String, target: String): String
+/** Local controller transport preference for the out-of-process kernel. */
+@Serializable
+enum class ControlChannel {
+    @SerialName("ipc_first") IpcFirst,
+    @SerialName("http") Http,
 }

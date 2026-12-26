@@ -19,13 +19,8 @@
  *
  */
 
-package com.github.lmfirefly.flycat.core.bridge
+//go:build !with_ebpf
 
-import androidx.annotation.Keep
+package main
 
-@Keep
-interface FetchCallback {
-    fun report(statusJson: String)
-
-    fun complete(error: String?)
-}
+const descriptorExtraCapabilities uint32 = 0

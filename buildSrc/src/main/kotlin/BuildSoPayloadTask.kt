@@ -43,6 +43,14 @@ abstract class BuildSoPayloadTask : DefaultTask() {
     companion object {
         // libc++_shared.so is the NDK runtime a Concord kernel links against; it must stay a
         // loadable ELF because System.loadLibrary resolves it before the kernel is loaded.
-        val BOOTSTRAP_LIBRARIES = setOf("libprivkitstarter.so", "libc++_shared.so")
+        // libcompat.so is the out-of-process bridge loaded via System.loadLibrary, and
+        // libmihomo.so is the PIE executable fork+exec'd by it, so both must stay raw ELF
+        // files instead of XZ payloads.
+        val BOOTSTRAP_LIBRARIES = setOf(
+            "libprivkitstarter.so",
+            "libc++_shared.so",
+            "libcompat.so",
+            "libmihomo.so",
+        )
     }
 }

@@ -25,19 +25,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.github.lmfirefly.flycat.core.Clash
+import com.github.lmfirefly.flycat.core.kernel.CoreProcess
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionInfo
-import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.Provider
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
 import com.github.lmfirefly.flycat.core.model.proxy.Proxy
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
+import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.TrafficPushHub
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimeOwner
@@ -50,7 +52,6 @@ import com.github.lmfirefly.flycat.runtime.service.ServicePowerController
 import com.github.lmfirefly.flycat.runtime.service.records.SelectionDao
 import com.github.lmfirefly.flycat.runtime.service.records.SelectionRestoreExecutor
 import com.github.lmfirefly.flycat.runtime.service.session.spec.CompiledConfigPipeline
-import com.github.lmfirefly.flycat.runtime.service.session.spec.CompiledTunPackages
 import com.github.lmfirefly.flycat.runtime.service.session.spec.RuntimeLogChunk
 import com.github.lmfirefly.flycat.runtime.service.session.spec.RuntimeOperationResult
 import com.github.lmfirefly.flycat.runtime.service.session.telemetry.RuntimeStartupLogStore
@@ -60,17 +61,17 @@ import com.github.lmfirefly.flycat.runtime.service.session.telemetry.SessionRunt
 import com.github.lmfirefly.flycat.runtime.service.session.transport.RuntimeTransport
 import java.util.TimeZone
 import java.util.UUID
-import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 // 既有的运行时会话接缝（owner token 生命周期 + 快照 + 内核控制）；进一步拆分另行跟踪。
@@ -84,11 +85,14 @@ class SessionRuntime(
 ) {
     private val compiledConfigPipeline = CompiledConfigPipeline(host.context.appContextOrSelf)
     private val proxyGroupResolver = RuntimeProxyGroupResolver(compiledConfigPipeline)
+    private val rootLivenessProbe by lazy { CoreProcess.rootLivenessProbe() }
     private val lock = Mutex()
     private val snapshotLock = Any()
 
     @Volatile private var interruptReason: String? = null
     private var currentSpec: RuntimeSpec? = null
+    /** Last config handed to [RuntimeTransport.start]; relaunched when a reload fails. */
+    @Volatile private var activeConfig: String? = null
     @Volatile private var currentSnapshot: RuntimeSnapshot = RuntimeSnapshot(targetMode = host.mode.toRuntimeTargetMode())
     private var networkObserver: ServiceNetworkObserver? = null
     private var timeZoneReceiver: BroadcastReceiver? = null
@@ -129,7 +133,15 @@ class SessionRuntime(
         clearInterruptRequest()
         try {
             startupLog(spec, "session: reload begin")
-            reloadInternal(spec)
+            if (currentSpec == null && currentSnapshot.phase == RuntimePhase.Running) {
+                // Adopted root daemon (root service restart): no in-memory previous spec/config
+                // to roll back to, so the new config is applied by relaunching the daemon.
+                startupLog(spec, "session: reload adopted root daemon; relaunching")
+                stopInternal(reason = null, notifyHost = false)
+                startInternal(spec)
+            } else {
+                reloadInternal(spec)
+            }
             RuntimeOperationResult(success = true)
         }
         catch (e: CancellationException) {
@@ -206,6 +218,27 @@ class SessionRuntime(
 
     fun snapshot(): RuntimeSnapshot = currentSnapshot
 
+    /**
+     * Adopts a root core daemon that survived a root-process restart. The persisted RootTunStateStore already carries
+     * the user-visible status/profile; this makes the REST controller reachable for session queries.
+     */
+    fun adoptRunningRoot(launchedAt: Long) {
+        currentSpec = null
+        currentSnapshot = RuntimeSnapshot(
+            owner = RuntimeOwner.RootTun,
+            phase = RuntimePhase.Running,
+            targetMode = RuntimeTargetMode.RootTun,
+            running = true,
+            profileReady = true,
+            groupsReady = true,
+            trafficReady = true,
+            configReady = true,
+            transportReady = true,
+            startedAt = launchedAt,
+        )
+        startLogStream()
+    }
+
     fun queryTunnelState(): TunnelState = if (currentSnapshot.phase == RuntimePhase.Running) {
         Clash.queryTunnelState()
     } else {
@@ -242,17 +275,6 @@ class SessionRuntime(
 
     fun drainClosedConnections(): List<ConnectionInfo> =
         if (currentSnapshot.phase != RuntimePhase.Running) emptyList() else Clash.drainClosedConnections()
-
-    fun takeUsage(): UsageBatch? =
-        if (currentSnapshot.phase != RuntimePhase.Running) null else Clash.takeUsage()
-
-    fun ackUsage(id: Long) {
-        runCatching { Clash.ackUsage(id) }
-    }
-
-    fun stopUsage() {
-        runCatching { Clash.stopUsage() }
-    }
 
     // Root 链路原样透传原生 JSON：避免服务端「解码成对象再重编码」的双重序列化，对端自行容错解码。
     fun queryConnectionsRawJson(): String = if (currentSnapshot.phase != RuntimePhase.Running) "{}" else Clash.queryConnectionsRawJson()
@@ -429,14 +451,15 @@ class SessionRuntime(
         ensureNotInterrupted(spec)
 
         claimCoreAndTeardownPrevious()
-        compileAndLoad(spec)
+        val config = compileAndLoad(spec)
         ensureNotInterrupted(spec)
         startObservers()
         notifyCurrentTimeZone()
         ensureNotInterrupted(spec)
 
         transport.prepare(spec)
-        transport.start(spec)
+        transport.start(spec, config)
+        activeConfig = config
         awaitProxyGroupsReady(spec)
         ensureNotInterrupted(spec)
         restoreSelections(spec)
@@ -463,8 +486,18 @@ class SessionRuntime(
         startupLog(spec, "started")
     }
 
+    /**
+     * Swaps the running config. A compile rejection leaves the serving core untouched; a failed
+     * launch relaunches the previous config, so a rejected profile never leaves nothing serving.
+     * The snapshot is only flipped to [RuntimePhase.Starting] once the new config actually runs.
+     */
     private suspend fun reloadInternal(spec: RuntimeSpec) {
-        check(currentSpec != null) { "runtime not started" }
+        val previousSpec = currentSpec ?: error("runtime not started")
+        val previousConfig = activeConfig ?: error("runtime not started")
+
+        val config = compileAndLoad(spec)
+        ensureNotInterrupted(spec)
+
         updateSnapshot {
             currentSnapshot.copy(
                 phase = RuntimePhase.Starting,
@@ -475,12 +508,24 @@ class SessionRuntime(
                 trafficReady = false,
             )
         }
-
-        compileAndLoad(spec)
-        awaitProxyGroupsReady(spec)
-        ensureNotInterrupted(spec)
-        restoreSelections(spec)
-        currentSpec = spec
+        try {
+            transport.prepare(spec)
+            transport.start(spec, config)
+            // The child now runs the new config: record it as the pair a later reload/rollback
+            // starts from, so an interrupted reload never pairs a stale config with a new core.
+            currentSpec = spec
+            activeConfig = config
+            awaitProxyGroupsReady(spec)
+            ensureNotInterrupted(spec)
+            restoreSelections(spec)
+        } catch (error: CancellationException) {
+            // Cancellation means the session is being torn down (stop requested / a newer reload
+            // superseded this one): relaunching the previous core here would fight the teardown.
+            throw error
+        } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+            withContext(NonCancellable) { restorePreviousAfterFailedReload(previousSpec, previousConfig) }
+            throw error
+        }
         startupLog(spec, "snapshot refresh: begin")
         refreshRuntimeSnapshot()
         startupLog(spec, "snapshot refresh: done")
@@ -499,6 +544,42 @@ class SessionRuntime(
         }
         host.onProfileLoaded(spec.profileUuid)
         startupLog(spec, "reload done")
+    }
+
+    /** Relaunches the config that served before a rejected reload; failure leaves Failed state. */
+    private suspend fun restorePreviousAfterFailedReload(previousSpec: RuntimeSpec, previousConfig: String) {
+        startupLog(previousSpec, "reload rejected; restoring previous config")
+        val restored = try {
+            transport.prepare(previousSpec)
+            transport.start(previousSpec, previousConfig)
+            awaitProxyGroupsReady(previousSpec)
+            true
+        } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+            startupLog(previousSpec, "previous config restore failed: ${error.message}")
+            false
+        }
+        if (!restored) {
+            rollback(previousSpec, "reload failed and previous config could not be restored")
+            return
+        }
+        activeConfig = previousConfig
+        currentSpec = previousSpec
+        refreshRuntimeSnapshot()
+        updateSnapshot {
+            currentSnapshot.copy(
+                phase = RuntimePhase.Running,
+                profileUuid = previousSpec.profileUuid,
+                profileName = previousSpec.profileName,
+                profileReady = true,
+                groupsReady = queryCache.snapshot().proxyGroups.isNotEmpty(),
+                trafficReady = true,
+                configReady = true,
+                transportReady = true,
+                effectiveFingerprint = previousSpec.effectiveFingerprint,
+                lastError = null,
+            )
+        }
+        startupLog(previousSpec, "previous config restored")
     }
 
     private fun stopInternal(reason: String?, notifyHost: Boolean) {
@@ -524,9 +605,10 @@ class SessionRuntime(
         }
         stopLogStream()
         stopObservers()
-        val _ = runCatching { transport.stop() }
+        val transportError = runCatching { transport.stop() }.exceptionOrNull()
         teardownTransportAndCore()
         currentSpec = null
+        activeConfig = null
         queryCache.clear()
         publishSnapshot(
             RuntimeSnapshot(
@@ -540,6 +622,7 @@ class SessionRuntime(
             host.onStopped(reason)
         }
         clearInterruptRequest()
+        if (transportError != null) throw transportError
     }
 
     private fun rollback(spec: RuntimeSpec, reason: String) {
@@ -548,6 +631,7 @@ class SessionRuntime(
         val _ = runCatching { transport.stop() }
         teardownTransportAndCore()
         currentSpec = null
+        activeConfig = null
         queryCache.clear()
         publishSnapshot(
             RuntimeSnapshot(
@@ -565,13 +649,14 @@ class SessionRuntime(
         host.reportFailure(reason)
     }
 
-    private suspend fun compileAndLoad(spec: RuntimeSpec) {
+    private suspend fun compileAndLoad(spec: RuntimeSpec): String? {
         ensureNotInterrupted(spec)
-        compiledConfigPipeline.compileAndLoad(spec) { message ->
+        val config = compiledConfigPipeline.compile(spec) { message ->
             startupLog(spec, message)
             ensureNotInterrupted(spec)
         }
         ensureNotInterrupted(spec)
+        return config
     }
 
     private suspend fun awaitProxyGroupsReady(spec: RuntimeSpec) {
@@ -589,24 +674,47 @@ class SessionRuntime(
             return
         }
 
-        repeat(PROXY_GROUP_READY_RETRY_COUNT) { attempt ->
-            ensureNotInterrupted(spec)
-            val names = runCatching { Clash.queryGroupNames(false) }.getOrDefault(emptyList())
-            if (names.isNotEmpty()) {
-                startupLog(
-                    spec,
-                    "runtime verify: actualGroups=${names.size} sample=${names.take(5)}",
-                )
-                return
-            }
-            if (attempt < PROXY_GROUP_READY_RETRY_COUNT - 1) {
-                startupLog(spec, "runtime verify: actualGroups=0 retry=${attempt + 1}")
-                delay(PROXY_GROUP_READY_RETRY_DELAY_MS)
-            }
-        }
-
-        ensureNotInterrupted(spec)
-        error("runtime loaded but exposed 0 proxy groups; expected=${expectedGroups.size} " + "sample=${expectedGroups.take(min(5, expectedGroups.size))}")
+        val isVpnChild = spec.runMode == RunMode.VpnService
+        var nextRootCheckAt = 0L
+        ControllerReadiness.await(
+            ensureAlive = {
+                ensureNotInterrupted(spec)
+                // The core must stay alive while the controller warms up — a dead core fails fast
+                // instead of waiting out the readiness timeout. The VPN child is watched through its
+                // process; the root daemon is probed over libsu, throttled because each probe shells out.
+                if (isVpnChild) {
+                    if (!CoreProcess.isLocalCoreAlive()) {
+                        val tail = CoreProcess.coreLogTail(host.context)
+                        error("core process exited before controller became ready" + (tail?.let { " ($it)" }.orEmpty()))
+                    }
+                } else {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= nextRootCheckAt) {
+                        nextRootCheckAt = now + ROOT_LIVENESS_INTERVAL_MS
+                        if (!rootLivenessProbe.trackedAlive()) {
+                            val tail = CoreProcess.coreLogTail(host.context)
+                            error("root core exited before controller became ready" + (tail?.let { " ($it)" }.orEmpty()))
+                        }
+                    }
+                }
+            },
+            probe = {
+                val count = CoreProcess.probeGroupCount(host.context)
+                if (count <= 0) {
+                    false
+                } else {
+                    startupLog(spec, "runtime verify: actualGroups=$count")
+                    true
+                }
+            },
+            onTimeout = { lastError ->
+                val detail =
+                    "core controller unavailable during startup" +
+                        (lastError?.message?.let { ": $it" }.orEmpty()) +
+                        " (expectedGroups=${expectedGroups.size})"
+                throw IllegalStateException(detail, lastError)
+            },
+        )
     }
 
     private suspend fun readExpectedGroupNames(spec: RuntimeSpec): List<String> = runCatching {
@@ -685,12 +793,10 @@ class SessionRuntime(
     }
 
     private fun teardownCore() {
-        // Go 内核是进程级的，而 SessionRuntime 实例是按服务创建的。服务交接时，接替的会话会先声明所有权；旧会话的延迟销毁不能把仍在运行的核杀掉。
+        // 内核是进程级的，而 SessionRuntime 实例是按服务创建的。服务交接时，接替的会话会先声明所有权；旧会话的延迟销毁不能把仍在运行的核杀掉。
         val owner = coreOwner
         if (owner !== this && owner != null) return
         coreOwner = null
-        // 编译出的 tun 包名列表镜像已加载的配置；随内核一起清掉，避免旧配置的列表在下一个会话里继续驱动分应用路由。
-        CompiledTunPackages.clear()
         // 清除过时的流量数据，以便下一次会话的通知从零开始，而不是继承上一次会话的最后数值。
         TrafficPushHub.reset()
         val _ = runCatching { Clash.stopTun() }
@@ -798,10 +904,11 @@ class SessionRuntime(
     }
 
     private companion object {
-        private const val PROXY_GROUP_READY_RETRY_COUNT = 10
-        private const val PROXY_GROUP_READY_RETRY_DELAY_MS = 200L
-        /** 当前持有进程级 Go 内核的会话实例。 */
+        /** 当前持有进程级内核的会话实例。 */
         @Volatile private var coreOwner: SessionRuntime? = null
+
+        /** Root daemon 存活探测经 libsu 起一次 shell，就绪等待期间按该间隔节流（对齐 YumeBox）。 */
+        private const val ROOT_LIVENESS_INTERVAL_MS = 300L
     }
 
     private class RuntimeInterruptedException(message: String) : CancellationException(message)

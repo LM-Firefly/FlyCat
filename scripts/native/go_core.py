@@ -14,8 +14,8 @@ class GoCoreBuilder:
         "x86": "386",
         "x86_64": "amd64",
     }
-    OUTPUT_LIBRARY_NAME = "libmihomo.so"
-    ANDROID_PACKED_RELOCATIONS_LDFLAG = "-extldflags=-Wl,--pack-dyn-relocs=android,-soname,libmihomo.so"
+    OUTPUT_LIBRARY_NAME = "libmihomocore.so"
+    ANDROID_PACKED_RELOCATIONS_LDFLAG = "-extldflags=-Wl,--pack-dyn-relocs=android"
 
     def __init__(self, config: ProjectConfig, ndk_tools: NdkTools):
         self.config = config
@@ -28,7 +28,7 @@ class GoCoreBuilder:
         self.kernel_patch_dir = self.root / ".github/patches/mihomo"
         self.build_tags = config.get_csv("golang.buildTags", "cmfa")
         self.build_flags = config.get_csv("golang.buildFlags", "-trimpath")
-        self.package_name = config.get_string("golang.packageName", "cfa/native")
+        self.package_name = config.get_string("golang.packageName", "cfa/kernel")
         self.core_version_stamp: CoreVersionStamp | None = None
 
     def build_all(self) -> None:
@@ -38,7 +38,7 @@ class GoCoreBuilder:
         self.core_version_stamp = resolve_core_version_stamp(self.config, self.root)
         abis = configured_abis(self.config)
         write_core_version_stamp(self.core_version_stamp, abis, self.root)
-        print(f"[GoCore] Building shared core ({self.OUTPUT_LIBRARY_NAME}) for ABIs: {', '.join(abis)}")
+        print(f"[GoCore] Building kernel adapter ({self.OUTPUT_LIBRARY_NAME}) for ABIs: {', '.join(abis)}")
         for abi in abis:
             self.build_for_abi(abi)
 
@@ -48,28 +48,44 @@ class GoCoreBuilder:
         patches = sorted(self.kernel_patch_dir.glob("*.patch"))
         if not patches:
             return
-        print(f"[GoCore] Applying {len(patches)} mihomo kernel patch(es)")
+        suffix = self.config.get_string("external.mihomo.suffix", "").strip().lower()
+        variant = (
+            "ebpf" if "ebpf" in suffix
+            else "smart" if "smart" in suffix
+            else "meta" if "meta" in suffix
+            else ""
+        )
+        variant_dir = self.kernel_patch_dir / variant if variant else None
+        print(
+            f"[GoCore] Applying {len(patches)} mihomo kernel patch(es)"
+            + (f" (variant={variant})" if variant else "")
+        )
         for patch in patches:
+            effective = patch
+            if variant_dir is not None and variant_dir.is_dir():
+                override = variant_dir / patch.name
+                if override.is_file():
+                    effective = override
             already_applied = execute_command(
-                ["git", "apply", "--reverse", "--check", "--ignore-whitespace", str(patch)],
+                ["git", "apply", "--reverse", "--check", "--ignore-whitespace", str(effective)],
                 working_dir=self.mihomo_dir,
                 print_stdout=False,
                 print_stderr=False,
                 stderr_is_error=False,
             ).success
             if already_applied:
-                print(f"[GoCore]   already applied: {patch.name}")
+                print(f"[GoCore]   already applied: {effective.name}")
                 continue
             result = execute_command(
-                ["git", "apply", "--ignore-whitespace", str(patch)],
+                ["git", "apply", "--ignore-whitespace", str(effective)],
                 working_dir=self.mihomo_dir,
                 stdout_prefix="[patch]",
                 stderr_prefix="[patch]",
                 stderr_is_error=False,
             )
             if not result.success:
-                raise RuntimeError(f"Failed to apply kernel patch {patch.name}: {command_failure(result)}")
-            print(f"[GoCore]   applied: {patch.name}")
+                raise RuntimeError(f"Failed to apply kernel patch {effective.name}: {command_failure(result)}")
+            print(f"[GoCore]   applied: {effective.name}")
 
     def build_for_abi(self, abi: str) -> None:
         arch = self.ABI_TO_GO_ARCH.get(abi)

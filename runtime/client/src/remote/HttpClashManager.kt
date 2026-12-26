@@ -35,7 +35,6 @@ import com.github.lmfirefly.flycat.core.model.proxy.Proxy
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
 import com.github.lmfirefly.flycat.core.model.traffic.encodeTrafficValue
-import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.HttpClientProfile
 import com.github.lmfirefly.flycat.core.util.createHttpClient
@@ -193,12 +192,6 @@ class HttpClashManager(
     override suspend fun queryConnections(): ConnectionSnapshot = withContext(Dispatchers.IO) { fetchConnections() }
 
     override suspend fun drainClosedConnections(): List<ConnectionInfo> = emptyList()
-
-    override suspend fun takeUsage(): UsageBatch? = null
-
-    override suspend fun ackUsage(id: Long) = Unit
-
-    override suspend fun stopUsage() = Unit
 
     override suspend fun queryConnectionsOverview(): ConnectionOverviewSnapshot = withContext(Dispatchers.IO) {
         val snapshot = fetchConnections()
@@ -582,8 +575,9 @@ class HttpClashManager(
         val subscriptionInfo: RawSubscriptionInfo? = null,
         val proxies: List<String> = emptyList(),
         val format: String = "",
+        val ruleCount: Int = 0,
     ) {
-        val count: Int get() = proxies.size
+        val count: Int get() = maxOf(proxies.size, ruleCount)
     }
 
     @Serializable

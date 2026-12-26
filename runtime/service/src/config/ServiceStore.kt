@@ -22,6 +22,7 @@
 package com.github.lmfirefly.flycat.runtime.service.config
 
 import com.github.lmfirefly.flycat.core.contract.ServiceStateReader
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
 import com.tencent.mmkv.MMKV
 import kotlinx.serialization.json.Json
@@ -90,6 +91,9 @@ class ServiceStore : ServiceStateReader {
         from = { if (it.isBlank()) null else UUID.fromString(it) },
         to = { it?.toString() ?: "" },
     )
+
+    /** 外置内核控制器通道偏好；与 `NetworkSettingsStore.controlChannel` 同键同格式（enumFlow 存 `name`）。 */
+    val controlChannel: ControlChannel get() = readEnum("controlChannel", ControlChannel.IpcFirst)
 
     var bypassPrivateNetwork: Boolean get() = readBoolean(
         newKey = "bypassPrivateNetwork",

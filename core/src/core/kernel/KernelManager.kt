@@ -23,6 +23,7 @@ package com.github.lmfirefly.flycat.core.kernel
 
 import android.content.Context
 import android.os.Build
+import com.github.lmfirefly.flycat.core.util.NativeLibraryLoader
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.get
@@ -35,6 +36,7 @@ import java.io.File
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -52,8 +54,6 @@ import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
-import com.github.lmfirefly.flycat.core.BuildConfigHolder
-import com.github.lmfirefly.flycat.core.util.NativeLibraryLoader
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -74,41 +74,69 @@ private object FlexCapabilitiesSerializer : KSerializer<Set<String>> {
     override fun serialize(encoder: Encoder, value: Set<String>) = encoder.encodeString(value.joinToString(","))
 }
 
-/** 可下载的内核库（`libmihomo.so` / `libconcord.so`）目录和安装程序。捆绑的 Alpha 版本仍作为备用方案。 */
+/**
+ * 可下载内核目录与安装程序。
+ *
+ * 支持 schema 3（`kernelKind`）与 schema 4（`runtime`）索引，以及 Shell ABI v2/v3。
+ * 所有运行时（mihomo / concord / clash-rs / meow-rs）统一为 `libmihomocore-<id>.so`
+ * （内置 `libmihomocore.so`），由 PIE shell `libmihomo.so` 以子进程 dlopen 运行；
+ * 运行时差异只体现在索引/元数据的 `runtime` 字段与各自 adapter 的实现上。
+ */
 object KernelManager {
     const val INDEX_URL = "https://github.com/LM-Firefly/Kernel-Builder/releases/download/kernel/kernel-index.json"
     const val BUNDLED_CORE_ID = "bundled-core"
     const val KIND_MIHOMO = "mihomo"
     const val KIND_CONCORD = "concord"
-    private const val CORE_FILE_PREFIX_MIHOMO = "libmihomo-"
-    private const val CORE_FILE_PREFIX_CONCORD = "libconcord-"
-    private val CORE_FILE_PREFIXES = listOf(CORE_FILE_PREFIX_MIHOMO, CORE_FILE_PREFIX_CONCORD)
+    const val KIND_CLASH_RS = "clash-rs"
+    const val KIND_MEOW_RS = "meow-rs"
+    const val CAPABILITY_EBPF = "ebpf"
+    const val DEFAULT_SHELL_ABI = 3
+    const val LIBRARY_NAME = "libmihomocore.so"
+
+    private const val CORE_FILE_PREFIX = "libmihomocore-"
+    /** 旧版双命名的残留前缀，仅在 [removeKernel] 时做一次性清理。 */
+    private val LEGACY_CORE_FILE_PREFIXES = listOf("libconcord-")
     // 元数据文件名与内核类型无关，避免“由元数据推断类型”时出现循环依赖。
     private const val METADATA_PREFIX = "kernel-"
     private const val CORE_METADATA_SUFFIX = ".json"
-
-    /** 内核库文件名：mihomo 为 `libmihomo.so`，Concord 为 `libconcord.so`。 */
-    fun coreLibraryName(kind: String): String = if (kind == KIND_CONCORD) "libconcord.so" else "libmihomo.so"
-
-    /** 内核库在 files/lib 下的文件名前缀。 */
-    fun coreFilePrefix(kind: String): String = if (kind == KIND_CONCORD) CORE_FILE_PREFIX_CONCORD else CORE_FILE_PREFIX_MIHOMO
 
     private const val ACTIVE_FILE = "active-kernel"
     private const val MAX_PLUGIN_BYTES = 128L * 1024 * 1024
     private const val CUSTOM_PLUGIN_FORMAT = "kernel-plugin-v1"
     private const val CERTIFIED_WORKFLOW = ".github/workflows/build-kernels.yml"
-    const val CAPABILITY_EBPF = "ebpf"
     private const val LEGACY_EBPF_ID = "ebpf"
-    private val json = Json { ignoreUnknownKeys = true }
+    private const val DEFAULT_ABI = "arm64-v8a"
+    private const val INDEX_CACHE_FILE = "kernel-index-cache.json"
+    private const val INDEX_CACHE_TTL_MS = 60 * 60 * 1000L // 1小时
+
+    private val SUPPORTED_SHELL_ABIS = setOf(2, 3)
+    private val SUPPORTED_KERNEL_RUNTIMES = setOf(KIND_MIHOMO, KIND_CONCORD, KIND_CLASH_RS, KIND_MEOW_RS)
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        coerceInputValues = true
+    }
     private val installMutex = Mutex()
     private val client: HttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { HttpClient(OkHttp) { expectSuccess = false } }
+
+    /** Verdict of the whole-file ELF scan, keyed by path and invalidated by size/mtime. */
+    private val verifiedCores = ConcurrentHashMap<String, CoreVerdict>()
+
+    private data class CoreVerdict(
+        val length: Long,
+        val modifiedAt: Long,
+        val shellAbi: Int,
+        val valid: Boolean,
+    )
+
     /** 返回 ABI 特定的清单 URL (例如 `kernel-index-x86_64.json`)。 */
     fun indexUrlForAbi(abi: String): String {
         val base = INDEX_URL.substringBeforeLast("/")
         return if (abi == DEFAULT_ABI) INDEX_URL else "$base/kernel-index-$abi.json"
     }
-    private val DEFAULT_ABI = "arm64-v8a"
-    private fun currentAbi(): String {
+
+    fun currentAbi(): String {
         val primary = Build.SUPPORTED_ABIS.firstOrNull() ?: return DEFAULT_ABI
         return when {
             primary.startsWith("arm64") -> "arm64-v8a"
@@ -118,8 +146,15 @@ object KernelManager {
             else -> DEFAULT_ABI
         }
     }
+
     @Serializable
-    data class ReleaseMetadata(val kind: String = "official")
+    data class ReleaseMetadata(
+        val kind: String = "official",
+        val tag: String = "",
+        val url: String = "",
+        val manifestUrl: String = "",
+    )
+
     @Serializable
     data class BuilderMetadata(
         val repository: String = "",
@@ -128,6 +163,7 @@ object KernelManager {
         val commit: String = "",
         val format: String = "",
     )
+
     @Serializable
     data class Index(
         val release: ReleaseMetadata = ReleaseMetadata(),
@@ -135,9 +171,10 @@ object KernelManager {
         val schemaVersion: Int,
         val defaultKernel: String,
         val abi: String,
-        val shellAbi: Int,
+        val shellAbi: Int = DEFAULT_SHELL_ABI,
         val kernels: List<Kernel>,
     )
+
     @Serializable
     data class Kernel(
         val id: String,
@@ -145,15 +182,22 @@ object KernelManager {
         val version: String,
         val commit: String,
         val abi: String,
-        val shellAbi: Int,
         val asset: String,
         val downloadUrl: String,
         val sha256: String,
         val sizeBytes: Long,
         val compression: String,
         @Serializable(with = FlexCapabilitiesSerializer::class) val capabilities: Set<String> = emptySet(),
+        /** schema 4 的运行时标识（mihomo / concord / clash-rs / meow-rs）。 */
+        val runtime: String = "",
+        /** schema 3 的旧字段；schema 4 使用 [runtime]。 */
         val kernelKind: String = KIND_MIHOMO,
-    )
+        val shellAbi: Int = DEFAULT_SHELL_ABI,
+    ) {
+        /** 解析后的运行时标识：schema 4 读 `runtime`，schema 3 回退 `kernelKind`。 */
+        val resolvedKind: String
+            get() = runtime.ifBlank { kernelKind }.ifBlank { KIND_MIHOMO }
+    }
 
     @Serializable
     private data class InstalledKernel(
@@ -162,25 +206,30 @@ object KernelManager {
         val version: String,
         val commit: String,
         val capabilities: Set<String> = emptySet(),
-        val kind: String = KIND_MIHOMO,
-    )
-
-    suspend fun fetchIndex(context: Context, url: String = indexUrlForAbi(currentAbi()), forceNetwork: Boolean = false,): Index = withContext(Dispatchers.IO) {
-        require(url.startsWith("https://")) { "Kernel index must use HTTPS" }
-        // 如果缓存索引仍然有效且未被强制更新，则返回该缓存索引。
-        if (!forceNetwork) {
-            readCachedIndex(context)?.let { return@withContext it }
-        }
-        val response = client.get(url)
-        check(response.status.isSuccess()) { "Kernel index request failed: ${response.status}" }
-        val index = json.decodeFromString<Index>(response.bodyAsText())
-        validateIndex(index)
-        writeCachedIndex(context, index)
-        index
+        /** 新元数据字段；旧元数据只有 [kind]。 */
+        val runtime: String = "",
+        /** 旧元数据字段，读取时回退到 [runtime]。 */
+        val kind: String = "",
+        val shellAbi: Int = DEFAULT_SHELL_ABI,
+    ) {
+        val resolvedRuntime: String
+            get() = runtime.ifBlank { kind }.ifBlank { KIND_MIHOMO }
     }
 
-    private const val INDEX_CACHE_FILE = "kernel-index-cache.json"
-    private const val INDEX_CACHE_TTL_MS = 60 * 60 * 1000L // 1小时
+    suspend fun fetchIndex(context: Context, url: String = indexUrlForAbi(currentAbi()), forceNetwork: Boolean = false): Index =
+        withContext(Dispatchers.IO) {
+            require(url.startsWith("https://")) { "Kernel index must use HTTPS" }
+            // 如果缓存索引仍然有效且未被强制更新，则返回该缓存索引。
+            if (!forceNetwork) {
+                readCachedIndex(context)?.let { return@withContext it }
+            }
+            val response = client.get(url)
+            check(response.status.isSuccess()) { "Kernel index request failed: ${response.status}" }
+            val index = json.decodeFromString<Index>(response.bodyAsText())
+            validateIndex(index)
+            writeCachedIndex(context, index)
+            index
+        }
 
     private fun readCachedIndex(context: Context): Index? = runCatching {
         val file = File(context.filesDir, INDEX_CACHE_FILE)
@@ -280,39 +329,39 @@ object KernelManager {
         check(sha256(archive) == kernel.sha256) { "Kernel archive checksum mismatch" }
         val directory = ensureLibraryDirectory(context)
         val expanded = File(directory, "kernel-${kernel.id}.so.expanded")
-        val target = libraryFile(context, kernel.id, kernel.kernelKind)
+        val target = libraryFile(context, kernel.id)
         try {
             XZInputStream(archive.inputStream().buffered()).use { input ->
                 expanded.outputStream().buffered().use { output -> input.copyTo(output) }
             }
             check(expanded.length() > 0L) { "Kernel archive is empty" }
-            check(isValidCore(expanded, kernel.abi, kernel.kernelKind)) { "Downloaded file is not a valid Android core" }
+            check(isValidCore(expanded, kernel.abi, kernel.shellAbi)) {
+                "Downloaded file is not a valid Android core"
+            }
             val metadata = metadataFile(context, kernel.id)
             if (metadata.exists()) check(metadata.delete()) { "Unable to replace kernel metadata" }
             replace(target, expanded)
+            verifiedCores.remove(target.absolutePath)
             runCatching { writeInstalledKernel(context, kernel) }.onFailure {
                 Timber.tag("KernelManager").w(it, "Unable to save installed kernel version")
             }
         } finally {
+            verifiedCores.remove(expanded.absolutePath)
             expanded.delete()
         }
         return target
     }
 
-    fun libraryFile(context: Context, id: String): File = libraryFile(context, id, installedKind(context, id))
-
-    private fun libraryFile(context: Context, id: String, kind: String): File =
-        File(libraryDirectory(context), "${coreFilePrefix(kind)}$id.so")
+    fun libraryFile(context: Context, id: String): File =
+        File(libraryDirectory(context), "$CORE_FILE_PREFIX$id.so")
 
     /** 内核库的实际加载路径：内置内核用压缩载荷的解压副本，下载内核在 files/lib。 */
     fun kernelLibraryFile(context: Context, id: String): File =
-        coreLibraryName(installedKind(context, id)).let { name ->
-            if (id == BUNDLED_CORE_ID) {
-                NativeLibraryLoader.coreLibraryFile(context, name)
-                    ?: File(context.applicationInfo.nativeLibraryDir, name)
-            } else {
-                libraryFile(context, id)
-            }
+        if (id == BUNDLED_CORE_ID) {
+            NativeLibraryLoader.coreLibraryFile(context, LIBRARY_NAME)
+                ?: File(context.applicationInfo.nativeLibraryDir, LIBRARY_NAME)
+        } else {
+            libraryFile(context, id)
         }
 
     fun activeKernelId(context: Context): String = runCatching {
@@ -353,9 +402,20 @@ object KernelManager {
     fun installedName(context: Context, id: String): String = readInstalledKernel(context, id)?.name?.takeIf { it.isNotBlank() } ?: id
 
     fun installedKind(context: Context, id: String): String =
-        if (id == BUNDLED_CORE_ID) BuildConfigHolder.bundledKernelKind else readInstalledKernel(context, id)?.kind ?: KIND_MIHOMO
+        if (id == BUNDLED_CORE_ID) KIND_MIHOMO
+        else readInstalledKernel(context, id)?.resolvedRuntime ?: KIND_MIHOMO
+
+    /** 与 [installedKind] 相同；YumeBox 侧命名。 */
+    fun installedRuntime(context: Context, id: String): String = installedKind(context, id)
 
     fun activeKernelKind(context: Context): String = installedKind(context, activeKernelId(context))
+
+    fun activeKernelRuntime(context: Context): String = activeKernelKind(context)
+
+    fun installedShellAbi(context: Context, id: String): Int =
+        if (id == BUNDLED_CORE_ID) DEFAULT_SHELL_ABI else readInstalledKernel(context, id)?.shellAbi ?: DEFAULT_SHELL_ABI
+
+    fun activeKernelShellAbi(context: Context): Int = installedShellAbi(context, activeKernelId(context))
 
     fun installedCommit(context: Context, id: String): String? {
         if (id == BUNDLED_CORE_ID || !isInstalled(context, id)) return null
@@ -366,13 +426,20 @@ object KernelManager {
         .takeIf { it != BUNDLED_CORE_ID }
         ?.let { libraryFile(context, it).takeIf(File::isFile) }
 
-    fun isInstalled(context: Context, id: String): Boolean = id == BUNDLED_CORE_ID || (isKernelId(id) && libraryFile(context, id).isFile)
+    fun isInstalled(context: Context, id: String): Boolean = id == BUNDLED_CORE_ID || (isKernelId(id) && readInstalledKernel(context, id)?.let { metadata ->
+        val file = libraryFile(context, id)
+        isValidCore(file, currentAbi(), metadata.shellAbi)
+    } == true)
 
-    /** 删除已安装内核的内核库与元数据（两种命名都清理）。 */
+    /** 删除已安装内核的内核库与元数据；同时清理旧版 `libconcord-*` 命名的残留。 */
     fun removeKernel(context: Context, id: String) {
         val directory = libraryDirectory(context)
-        CORE_FILE_PREFIXES.forEach { prefix -> File(directory, "$prefix$id.so").delete() }
+        (listOf(CORE_FILE_PREFIX) + LEGACY_CORE_FILE_PREFIXES).forEach { prefix ->
+            File(directory, "$prefix$id.so").delete()
+        }
         metadataFile(context, id).delete()
+        // 只失效该内核自己的扫描缓存，避免子串命中（如 "alpha" ⊂ "smart-alpha"）误伤其他内核。
+        verifiedCores.keys.removeIf { path -> File(path).name in listOf("$CORE_FILE_PREFIX$id.so", "libconcord-$id.so") }
     }
 
     private suspend fun download(kernel: Kernel, target: File) {
@@ -405,8 +472,9 @@ object KernelManager {
     }
 
     private fun validateIndex(index: Index) {
-        check(index.schemaVersion == 3) { "Unsupported kernel index version" }
+        check(index.schemaVersion in 3..4) { "Unsupported kernel index version" }
         check(index.abi == currentAbi()) { "Kernel index ABI ${index.abi} does not match device ${currentAbi()}" }
+        check(index.shellAbi in SUPPORTED_SHELL_ABIS) { "Unsupported shell ABI ${index.shellAbi}" }
         check(index.kernels.isNotEmpty()) { "Kernel index contains no kernels" }
         check(index.kernels.any { it.id == index.defaultKernel }) { "Invalid default kernel" }
         index.kernels.forEach(::validateKernel)
@@ -427,10 +495,11 @@ object KernelManager {
 
     private fun validateKernel(kernel: Kernel) {
         check(isKernelId(kernel.id)) { "Invalid kernel channel" }
-        // 接受“kernel-{id}.so.xz”（默认ABI）和“kernel-{id}-{abi}.so.xz”（其他ABI）两种格式。
+        check(kernel.abi == currentAbi()) { "Kernel ABI ${kernel.abi} does not match device ${currentAbi()}" }
+        check(kernel.shellAbi in SUPPORTED_SHELL_ABIS) { "Unsupported kernel shell ABI ${kernel.shellAbi}" }
         check(
             kernel.asset == "kernel-${kernel.id}.so.xz" ||
-            kernel.asset.matches(Regex("kernel-${kernel.id}-[a-z0-9_-]+\\.so\\.xz"))
+                kernel.asset.matches(Regex("kernel-${kernel.id}-[a-z0-9_-]+\\.so\\.xz"))
         ) { "Invalid kernel asset" }
         check(kernel.compression == "xz") { "Unsupported kernel compression" }
         check(kernel.sizeBytes > 0 && kernel.sizeBytes <= MAX_PLUGIN_BYTES) { "Invalid kernel size" }
@@ -438,7 +507,7 @@ object KernelManager {
         check(kernel.sha256.matches(Regex("[0-9a-f]{64}"))) { "Invalid kernel checksum" }
         check(kernel.commit.matches(Regex("[0-9a-f]{40}"))) { "Invalid kernel commit" }
         check(kernel.capabilities.all(::isCapability)) { "Invalid kernel capability" }
-        check(kernel.kernelKind == KIND_MIHOMO || kernel.kernelKind == KIND_CONCORD) { "Unsupported kernel kind" }
+        check(kernel.resolvedKind in SUPPORTED_KERNEL_RUNTIMES) { "Unsupported kernel runtime: ${kernel.resolvedKind}" }
     }
 
     private fun isKernelId(id: String): Boolean = id.matches(Regex("[a-z0-9][a-z0-9-]*")) && id.length <= 48
@@ -451,7 +520,10 @@ object KernelManager {
     private fun readInstalledKernel(context: Context, id: String): InstalledKernel? = runCatching {
         json.decodeFromString<InstalledKernel>(metadataFile(context, id).readText())
     }.getOrNull()?.takeIf { metadata ->
-        metadata.id == id && metadata.commit.matches(Regex("[0-9a-f]{6,40}"))
+        metadata.id == id &&
+            metadata.commit.matches(Regex("[0-9a-f]{6,40}")) &&
+            metadata.resolvedRuntime in SUPPORTED_KERNEL_RUNTIMES &&
+            metadata.shellAbi in SUPPORTED_SHELL_ABIS
     }
 
     private fun writeInstalledKernel(context: Context, kernel: Kernel) = writeInstalledKernel(
@@ -462,7 +534,8 @@ object KernelManager {
             kernel.version,
             kernel.commit,
             kernel.capabilities,
-            kernel.kernelKind,
+            runtime = kernel.resolvedKind,
+            shellAbi = kernel.shellAbi,
         ),
     )
 
@@ -493,15 +566,31 @@ object KernelManager {
     }
 
     /**
-     * 验证 [file] 是适用于 [abi] 的有效 mihomo 内核二进制。
-     * 检查 ELF 头、机器类型，并扫描识别 `MihomoMain` / `coreInit` 导出符号。
+     * 验证 [file] 是适用于 [abi] 的有效内核二进制：检查 ELF 头、机器类型，
+     * 并按 shellAbi 扫描识别内核导出符号：
+     * - shellAbi ≥ 3（全部四运行时的 adapter）：必须同时包含 `kernel_descriptor` 与 `kernel_run`；
+     * - shellAbi 2（legacy mihomo）：必须包含 `MihomoMain`。
      */
-    private fun isValidCore(file: File, abi: String, kind: String = KIND_MIHOMO): Boolean = runCatching {
+    private fun isValidCore(file: File, abi: String, shellAbi: Int = DEFAULT_SHELL_ABI): Boolean {
+        val path = file.absolutePath
+        val length = file.length()
+        val modifiedAt = if (file.isFile) file.lastModified() else 0L
+        verifiedCores[path]
+            ?.takeIf { it.length == length && it.modifiedAt == modifiedAt && it.shellAbi == shellAbi }
+            ?.let { return it.valid }
+        val valid = scanCore(file, abi, shellAbi)
+        verifiedCores[path] = CoreVerdict(length, modifiedAt, shellAbi, valid)
+        return valid
+    }
+
+    private fun scanCore(file: File, abi: String, shellAbi: Int): Boolean = runCatching {
         if (!file.isFile || file.length() < 64) return false
         val data = file.inputStream().use { it.readNBytes(64) }
         if (data.size < 64 || !data.sliceArray(0..3).contentEquals(byteArrayOf(0x7f, 0x45, 0x4c, 0x46))) {
             return false
         }
+        // All Android ABIs are little-endian.
+        if (data[5] != 1.toByte()) return false
         val elfClass = data[4].toInt() and 0xff
         val expected = when (abi) {
             "armeabi-v7a" -> 1; "arm64-v8a" -> 2; "x86" -> 1; "x86_64" -> 2
@@ -516,25 +605,39 @@ object KernelManager {
         }
         if (machine != expectedMachine) return false
 
-        // 扫描查找已识别的内核导出符号（mihomo 的 Go cgo 符号或 concord 的会话 ABI）。
-        val requiredSymbols = if (kind == KIND_CONCORD) {
-            listOf("concord_start", "concord_open_callback", "concord_send")
+        val requiredSymbols = if (shellAbi >= 3) {
+            listOf("kernel_descriptor", "kernel_run")
         } else {
-            listOf("MihomoMain", "coreInit")
+            listOf("MihomoMain")
         }
-        val buffer = ByteArray(64 * 1024)
-        var carry = ""
-        file.inputStream().buffered().use { input ->
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                val chunk = carry + String(buffer, 0, count, StandardCharsets.ISO_8859_1)
-                if (requiredSymbols.any(chunk::contains)) return true
-                carry = chunk.takeLast(80)
-            }
-        }
-        false
+        containsAllMarkers(file, requiredSymbols.map(String::toByteArray))
     }.onFailure {
         Timber.tag("KernelManager").w(it, "Kernel verification failed")
     }.getOrDefault(false)
+
+    /** Streaming multi-marker search so a 50+ MB core never has to be loaded into memory. */
+    private fun containsAllMarkers(file: File, needles: List<ByteArray>): Boolean {
+        if (needles.isEmpty()) return true
+        val texts = needles.map { String(it, Charsets.ISO_8859_1) }
+        val found = BooleanArray(texts.size)
+        var remaining = texts.size
+        val overlap = (texts.maxOf { it.length } - 1).coerceAtLeast(0)
+        var carry = ""
+        val buffer = ByteArray(64 * 1024)
+        file.inputStream().buffered().use { input ->
+            while (remaining > 0) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                val chunk = carry + String(buffer, 0, count, Charsets.ISO_8859_1)
+                for (index in texts.indices) {
+                    if (!found[index] && chunk.contains(texts[index])) {
+                        found[index] = true
+                        remaining--
+                    }
+                }
+                carry = if (overlap == 0) "" else chunk.takeLast(overlap)
+            }
+        }
+        return remaining == 0
+    }
 }

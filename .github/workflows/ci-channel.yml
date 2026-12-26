@@ -52,13 +52,6 @@ jobs:
       channel: smart
     secrets: inherit
 
-  build-geo-concord:
-    name: Geo (Concord)
-    uses: ./.github/workflows/reusable-build-geo.yml
-    with:
-      channel: concord
-    secrets: inherit
-
   build-native-abi-pre-armeabi-v7a:
     name: Native armeabi-v7a (Pre)
     uses: ./.github/workflows/reusable-build-native-abi.yml
@@ -131,42 +124,6 @@ jobs:
       abi: x86_64
     secrets: inherit
 
-  build-native-concord-armeabi-v7a:
-    name: Native armeabi-v7a (Concord)
-    uses: ./.github/workflows/reusable-build-native-abi.yml
-    with:
-      channel: concord
-      kernel_kind: concord
-      abi: armeabi-v7a
-    secrets: inherit
-
-  build-native-concord-arm64-v8a:
-    name: Native arm64-v8a (Concord)
-    uses: ./.github/workflows/reusable-build-native-abi.yml
-    with:
-      channel: concord
-      kernel_kind: concord
-      abi: arm64-v8a
-    secrets: inherit
-
-  build-native-concord-x86_64:
-    name: Native x86_64 (Concord)
-    uses: ./.github/workflows/reusable-build-native-abi.yml
-    with:
-      channel: concord
-      kernel_kind: concord
-      abi: x86_64
-    secrets: inherit
-
-  build-native-concord-x86:
-    name: Native x86 (Concord)
-    uses: ./.github/workflows/reusable-build-native-abi.yml
-    with:
-      channel: concord
-      kernel_kind: concord
-      abi: x86
-    secrets: inherit
-
   bundle-native-pre:
     name: Bundle (Pre)
     needs:
@@ -191,19 +148,6 @@ jobs:
     uses: ./.github/workflows/reusable-bundle-native.yml
     with:
       channel: smart
-    secrets: inherit
-
-  bundle-native-concord:
-    name: Bundle (Concord)
-    needs:
-      - build-geo-concord
-      - build-native-concord-armeabi-v7a
-      - build-native-concord-arm64-v8a
-      - build-native-concord-x86
-      - build-native-concord-x86_64
-    uses: ./.github/workflows/reusable-bundle-native.yml
-    with:
-      channel: concord
     secrets: inherit
 
   build-apk-pre-app:
@@ -284,45 +228,6 @@ jobs:
       ui_build_id: ${{ needs.compute-build-id.outputs.ui_build_id }}
     secrets: inherit
 
-  build-apk-concord-app:
-    name: APK (Concord)
-    needs:
-      - bundle-native-concord
-      - compute-build-id
-    uses: ./.github/workflows/reusable-build-apk-only.yml
-    with:
-      channel: concord
-      module: app
-      artifact_prefix: FlyCat-concord
-      release_tag: Concord
-      meta_asset_name: FlyCat-concord-meta.json
-      raw_apk_artifact_name: apk-raw-concord-app
-      kernel_kind: concord
-      build_hash: ${{ github.sha }}
-      build_branch: ${{ github.ref_name }}
-      ui_build_id: ${{ needs.compute-build-id.outputs.ui_build_id }}
-    secrets: inherit
-
-  build-apk-concord-app-with-extension:
-    name: APK with Extension (Concord)
-    needs:
-      - bundle-native-concord
-      - compute-build-id
-    uses: ./.github/workflows/reusable-build-apk-only.yml
-    with:
-      channel: concord
-      module: app
-      artifact_prefix: FlyCat-concord-extension
-      release_tag: Concord
-      meta_asset_name: FlyCat-concord-extension-meta.json
-      raw_apk_artifact_name: apk-raw-concord-app-with-extension
-      kernel_kind: concord
-      with_extension: true
-      build_hash: ${{ github.sha }}
-      build_branch: ${{ github.ref_name }}
-      ui_build_id: ${{ needs.compute-build-id.outputs.ui_build_id }}
-    secrets: inherit
-
   build-libjavet:
     name: Build libjavet.so.xz
     uses: ./.github/workflows/reusable-build-libjavet.yml
@@ -398,39 +303,6 @@ jobs:
       build_branch: ${{ github.ref_name }}
     secrets: inherit
 
-  prepare-publish-concord-app:
-    name: Publish APP (Concord)
-    # Concord 通道 APK 内置 libconcord.so，内核类型由 kernel.kind 标记。
-    needs: build-apk-concord-app
-    uses: ./.github/workflows/reusable-prepare-publish.yml
-    with:
-      channel: concord
-      module: app
-      artifact_prefix: FlyCat-concord
-      release_tag: Concord
-      meta_asset_name: FlyCat-concord-meta.json
-      raw_apk_artifact_name: apk-raw-concord-app
-      publish_artifact_name: publish-concord-app
-      build_hash: ${{ github.sha }}
-      build_branch: ${{ github.ref_name }}
-    secrets: inherit
-
-  prepare-publish-concord-app-with-extension:
-    name: Publish APP with Extension (Concord)
-    needs: build-apk-concord-app-with-extension
-    uses: ./.github/workflows/reusable-prepare-publish.yml
-    with:
-      channel: concord
-      module: app
-      artifact_prefix: FlyCat-concord-extension
-      release_tag: Concord
-      meta_asset_name: FlyCat-concord-extension-meta.json
-      raw_apk_artifact_name: apk-raw-concord-app-with-extension
-      publish_artifact_name: publish-concord-app-with-extension
-      build_hash: ${{ github.sha }}
-      build_branch: ${{ github.ref_name }}
-    secrets: inherit
-
   publish-release-pre:
     name: Set Release Tag (Pre-release)
     needs:
@@ -459,22 +331,6 @@ jobs:
       release_name: Smart
       prerelease: true
       publish_artifacts: publish-smart-app,publish-smart-app-with-extension
-      cleanup_assets: true
-      delete_existing_release: true
-    secrets: inherit
-
-  publish-release-concord:
-    name: Set Release Tag (Concord)
-    needs:
-      - prepare-publish-concord-app
-      - prepare-publish-concord-app-with-extension
-    uses: ./.github/workflows/reusable-publish-release.yml
-    with:
-      channel: concord
-      release_tag: Concord
-      release_name: Concord
-      prerelease: true
-      publish_artifacts: publish-concord-app,publish-concord-app-with-extension
       cleanup_assets: true
       delete_existing_release: true
     secrets: inherit

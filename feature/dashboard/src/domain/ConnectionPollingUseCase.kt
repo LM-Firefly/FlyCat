@@ -21,13 +21,10 @@
 
 package com.github.lmfirefly.flycat.feature.dashboard.domain
 
-import com.github.lmfirefly.flycat.core.bridge.Bridge
 import com.github.lmfirefly.flycat.core.contract.AppIdentityReader
 import com.github.lmfirefly.flycat.core.contract.ConnectionRepository
 import com.github.lmfirefly.flycat.core.model.ConnectionInfo
-import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
-import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
 import com.github.lmfirefly.flycat.core.util.ConnectionHistoryManager
 import com.github.lmfirefly.flycat.core.util.ProxyChainResolver
 import com.github.lmfirefly.flycat.core.util.format.formatBytes
@@ -51,44 +48,22 @@ class ConnectionPollingUseCase(
     }
 
     // ── Snapshot caching state ────────────────────────────────────────────────
-    private var lastConnectionGeneration = 0L
     private val connectionDetailsById = LinkedHashMap<String, ConnectionInfo>()
-    private var needsFullSnapshot = true
 
     /** Reset all cached state (call when stopping polling). */
     fun resetCache() {
         connectionDetailsById.clear()
-        needsFullSnapshot = true
-        lastConnectionGeneration = 0L
-    }
-
-    /** Mark that a full snapshot is needed on next poll. */
-    fun markNeedsFullSnapshot() {
-        needsFullSnapshot = true
     }
 
     // ── Polling strategy ──────────────────────────────────────────────────────
 
     /**
-     * Query the next connection snapshot using a smart polling strategy:
-     * - Full snapshot on first poll or after reset
-     * - Incremental overview merge when connections joined/left (generation change)
-     * - Reuse cached snapshot when no structural change
+     * Query the next connection snapshot. Out-of-process kernels are reached over the REST
+     * controller, which has no connection-generation or by-id endpoint, so every poll reads the
+     * complete `/connections` snapshot.
      */
-    suspend fun queryPollingSnapshot(currentSnapshot: ConnectionSnapshot?): ConnectionSnapshot {
-        if (needsFullSnapshot) {
-            return queryAndCacheFullSnapshot()
-        }
-
-        val generation = runCatching { Bridge.nativeQueryConnectionGeneration() }.getOrDefault(0L)
-        if (generation == lastConnectionGeneration) {
-            return currentSnapshot ?: return queryAndCacheFullSnapshot()
-        }
-        lastConnectionGeneration = generation
-
-        val overview = connectionRepository.queryConnectionsOverview()
-        return mergeOverviewSnapshot(overview) ?: queryAndCacheFullSnapshot()
-    }
+    suspend fun queryPollingSnapshot(currentSnapshot: ConnectionSnapshot?): ConnectionSnapshot =
+        queryAndCacheFullSnapshot()
 
     /** Compute the adaptive polling interval based on active connection count. */
     fun computePollIntervalMs(activeConnectionCount: Int): Long = when {
@@ -177,41 +152,7 @@ class ConnectionPollingUseCase(
     private suspend fun queryAndCacheFullSnapshot(): ConnectionSnapshot {
         val snapshot = connectionRepository.queryConnections()
         cacheConnectionDetails(snapshot.connections)
-        needsFullSnapshot = false
         return snapshot
-    }
-
-    private fun mergeOverviewSnapshot(overview: ConnectionOverviewSnapshot): ConnectionSnapshot? {
-        val activeIds = overview.connections.mapTo(linkedSetOf()) { it.id }
-
-        // 仅对新出现的连接 id 走定向 by-id 查询来水合，
-        // 而不必每来一个新连接就重解码整张连接列表的 JSON。
-        val unknownIds = overview.connections.mapNotNull { overviewConn ->
-            overviewConn.id.takeUnless { connectionDetailsById.containsKey(it) }
-        }
-        if (unknownIds.isNotEmpty()) {
-            val hydrated = runCatching {
-                ConnectionSnapshotCodec.decodeConnectionList(
-                    Bridge.nativeQueryConnectionsByIds(unknownIds.joinToString("\n")),
-                )
-            }.getOrDefault(emptyList())
-            // 没有任何返回（旧内核无 by-id 导出）：退回做一次全量快照。
-            if (hydrated.isEmpty()) return null
-            hydrated.forEach { connectionDetailsById[it.id] = it }
-        }
-
-        val mergedConnections = ArrayList<ConnectionInfo>(overview.connections.size)
-        for (connection in overview.connections) {
-            val detail = connectionDetailsById[connection.id] ?: continue
-            mergedConnections += detail.copy(upload = connection.upload, download = connection.download)
-        }
-        connectionDetailsById.keys.retainAll(activeIds)
-        return ConnectionSnapshot(
-            downloadTotal = overview.downloadTotal,
-            uploadTotal = overview.uploadTotal,
-            connections = mergedConnections,
-            memory = overview.memory,
-        )
     }
 
     private fun cacheConnectionDetails(connections: List<ConnectionInfo>) {

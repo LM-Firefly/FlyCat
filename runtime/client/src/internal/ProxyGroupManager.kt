@@ -84,7 +84,6 @@ internal class ProxyGroupManager(
     private val pendingGroupRefreshJobs = ConcurrentHashMap<String, Job>()
     private var lastProxyGroupsHash: Int = 0
     private var lastRawGroupsHash: Int = 0
-    private var lastProxyGroupVersion = 0L
     private val _proxyGroups = MutableStateFlow<List<ProxyGroupInfo>>(emptyList())
     /** 延迟测试进行中标记——测试期间轮询刷新应跳过，避免覆盖测试结果。 */
     @Volatile
@@ -118,11 +117,6 @@ internal class ProxyGroupManager(
     ) {
             // 版本门控：若代理分组结构未变更，则跳过昂贵的分组查询。
             // 当强制模式启用时（健康检查、选择器变更、启动时），此机制将被绕过。
-            if (!force && snapshot.running && _proxyGroups.value.isNotEmpty()) {
-                val version = runCatching { Bridge.nativeQueryProxyGroupVersion() }.getOrDefault(0L)
-                if (version == lastProxyGroupVersion) return
-                lastProxyGroupVersion = version
-            }
             // 获取轻量级查询锁（非阻塞）以防止并发JNI调用。
             // 重量级JNI查询在refreshProxyGroupsMutex外部运行，以确保被阻塞的Go运行时不会饿死由UI触发的刷新或后台定时调度。
             if (!queryLock.compareAndSet(false, true)) {

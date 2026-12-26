@@ -38,22 +38,16 @@ object BuildConfigHolder {
     var kernelGitVersion: String = ""
         private set
 
-    /** 内置内核类型（mihomo/concord），来自构建参数 kernel.kind。 */
-    var bundledKernelKind: String = "mihomo"
-        private set
-
     fun init(
         versionName: String,
         applicationId: String,
         uiBuildId: String = "",
         kernelGitVersion: String = "",
-        bundledKernelKind: String = "mihomo",
     ) {
         this.versionName = versionName
         this.applicationId = applicationId
         this.uiBuildId = uiBuildId
         this.kernelGitVersion = kernelGitVersion
-        this.bundledKernelKind = bundledKernelKind
     }
 
     /** 更新内核版本（加载下载内核后由 Bridge 调用）。 */

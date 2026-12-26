@@ -1,0 +1,96 @@
+[package]
+name = "concord-adapter"
+version = "0.1.0"
+edition = "2021"
+resolver = "3"
+
+[lib]
+name = "mihomocore"
+crate-type = ["cdylib"]
+
+[dependencies]
+concord = { package = "concord-android", path = "../../../concord/concord/bins/android" }
+concord-config = { path = "../../../concord/concord/crates/config" }
+concord-ffi = { path = "../../../concord/concord/crates/ffi" }
+concord-proto = { path = "../../../concord/concord/crates/proto" }
+kernel-abi = { path = "../kernel-abi" }
+serde_json = "1"
+
+[patch.crates-io]
+cpufeatures = { path = "../../../concord/concord/vendor/cpufeatures" }
+gotatun = { path = "../../../concord/concord/vendor/gotatun" }
+h3 = { path = "../../../concord/concord/vendor/h3" }
+h3-quinn = { path = "../../../concord/concord/vendor/h3-quinn" }
+boring = { path = "../../../concord/concord/vendor/boring" }
+h2 = { path = "../../../concord/concord/vendor/h2" }
+tun-rs = { path = "../../../concord/concord/vendor/tun-rs" }
+quinn = { path = "../../../concord/concord/vendor/quinn" }
+quinn-proto = { path = "../../../concord/concord/vendor/quinn-proto" }
+shadowsocks = { path = "../../../concord/concord/vendor/shadowsocks" }
+mio = { path = "../../../concord/concord/vendor/mio" }
+tokio = { path = "../../../concord/concord/vendor/tokio" }
+rustls = { path = "../../../concord/concord/vendor/rustls" }
+
+[patch."https://github.com/EasyTier/EasyTier"]
+easytier-proto = { path = "../../../concord/concord/vendor/easytier-proto" }
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = "symbols"
+
+[profile.release.package.tokio]
+opt-level = 3
+
+[profile.release.package.mio]
+opt-level = 3
+
+[profile.release.package.bytes]
+opt-level = 3
+
+[profile.release.package.concord-config]
+opt-level = "s"
+
+[profile.release.package.concord-rules]
+opt-level = "s"
+
+[profile.release.package.concord-tun]
+opt-level = 3
+
+[profile.release.package.concord-netstack]
+opt-level = 3
+
+[profile.release.package.concord-net]
+opt-level = 3
+
+[profile.release.package.concord-tunnel]
+opt-level = 3
+
+[profile.release.package.concord-proxy]
+opt-level = 3
+
+[profile.release.package.concord-quic]
+opt-level = 3
+
+[profile.release.package.concord-tls]
+opt-level = 3
+
+[profile.release.package.quinn]
+opt-level = 3
+
+[profile.release.package.quinn-proto]
+opt-level = 3
+
+[profile.release.package.quinn-udp]
+opt-level = 3
+
+[profile.release.package.aes]
+opt-level = 3
+
+[profile.release.package.aes-gcm]
+opt-level = 3
+
+[profile.release.package.boring-sys]
+opt-level = 3

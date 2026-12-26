@@ -24,7 +24,8 @@ package com.github.lmfirefly.flycat.runtime.service.session.spec
 import android.content.Context
 import android.util.Log
 import com.github.lmfirefly.flycat.core.Clash
-import com.github.lmfirefly.flycat.core.model.CompileRawSummary
+import com.github.lmfirefly.flycat.core.bridge.Compiler
+import com.github.lmfirefly.flycat.core.model.CompileRawResult
 import com.github.lmfirefly.flycat.core.model.CompileRequest
 import com.github.lmfirefly.flycat.core.model.CompileResult
 import com.github.lmfirefly.flycat.core.model.OverrideSpec
@@ -33,11 +34,8 @@ import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.util.YamlCodec
 import com.github.lmfirefly.flycat.core.util.path.runtimeHomeDir
 import com.github.lmfirefly.flycat.runtime.api.session.RuntimeSpec
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.security.MessageDigest
@@ -98,33 +96,49 @@ class CompiledConfigPipeline(private val context: Context) {
         )
     }
 
-    suspend fun compileAndLoadNative(spec: RuntimeSpec, logger: ((String) -> Unit)?): Unit = withContext(Dispatchers.Default) {
+    /**
+     * Compiles the profile + override chain through the in-process Rust compiler and returns the
+     * final mihomo YAML. The caller streams it to the out-of-process core. Age-encrypted profiles
+     * compile through the raw mode and are converted back to YAML here so plaintext never lands on disk.
+     */
+    suspend fun compile(spec: RuntimeSpec, logger: ((String) -> Unit)?): String = withContext(Dispatchers.Default) {
         val request = buildRequest(spec)
         removeStaleRuntimeYaml(spec, logger)
-        logger?.invoke("runtime native: mode=compile-and-load ageKey=${spec.ageSecretKey != null}" + " overrides=${spec.overrideSpecs.size}")
-        val load = CompletableDeferred<Unit>()
-        val summary = Clash.compileAndLoadConfigSummary(request, load)
-        logRawCompileWarnings(summary, logger)
-        try {
-            withTimeout(NATIVE_LOAD_TIMEOUT_MS) { load.await() }
-        } catch (e: TimeoutCancellationException) {
-            logger?.invoke("runtime native: compile-and-load timeout after ${NATIVE_LOAD_TIMEOUT_MS}ms")
-            throw IllegalStateException("native compile-and-load callback timeout (${NATIVE_LOAD_TIMEOUT_MS}ms)", e)
+        val requestJson = compileJson.encodeToString(CompileRequest.serializer(), request)
+        logger?.invoke(
+            "runtime compile: mode=${spec.runMode} ageKey=${spec.ageSecretKey != null} overrides=${spec.overrideSpecs.size}"
+        )
+        val finalYaml = if (isAgeEncryptedSource(File(request.profilePath))) {
+            val result =
+                compileJson.decodeFromString(CompileRawResult.serializer(), Compiler.nativeCompileRaw(requestJson))
+            check(result.success) { result.error ?: "override raw compile failed" }
+            logCompileWarnings(result.warnings, logger)
+            YamlCodec.dumpValue(YamlCodec.loadValue(result.configRaw))
+        } else {
+            val result =
+                compileJson.decodeFromString(CompileResult.serializer(), Compiler.nativeCompile(requestJson))
+            check(result.success) { result.error ?: "override compile failed" }
+            logCompileWarnings(result.warnings, logger)
+            result.finalYaml
         }
-        publishCompiledTunPackages(summary, logger)
+        logger?.invoke("runtime compile: done bytes=${finalYaml.length}")
+        finalYaml
     }
 
-    /**
-     * Loads the active profile into the live core. Every profile — encrypted and non-encrypted
-     * alike — goes through the native in-memory compile-and-load path, so no plaintext runtime.yaml
-     * is ever written to disk.
-     */
-    suspend fun compileAndLoad(spec: RuntimeSpec, logger: ((String) -> Unit)?) {
-        logger?.invoke(
-            "runtime native: compile-and-load begin (ageKey=${spec.ageSecretKey != null})"
-        )
-        compileAndLoadNative(spec, logger)
-        logger?.invoke("runtime native: compile-and-load done")
+    private fun isAgeEncryptedSource(file: File): Boolean = runCatching {
+        if (!file.isFile) return false
+        val head = ByteArray(40)
+        val read = file.inputStream().use { input -> input.read(head) }
+        if (read <= 0) return false
+        val text = String(head, 0, read, Charsets.ISO_8859_1)
+        text.startsWith("age-encryption.org/v1") || text.startsWith("-----BEGIN AGE ENCRYPTED FILE-----")
+    }.getOrDefault(false)
+
+    private fun logCompileWarnings(warnings: List<String>, logger: ((String) -> Unit)?) {
+        if (logger == null) return
+        warnings.forEachIndexed { index, warning ->
+            logger("runtime compile: warning index=$index detail=${warning.safeNativeDiagnostic()}")
+        }
     }
 
     /**
@@ -210,36 +224,6 @@ class CompiledConfigPipeline(private val context: Context) {
             runMode = spec.runMode,
             skipRuntimePatches = spec.skipRuntimePatches,
         )
-    }
-
-    /**
-     * Publishes the compiled `tun.include-package` / `tun.exclude-package` lists for
-     * [VpnTunTransport]. A running VPN session does not re-establish the TUN device on profile
-     * reload, so a mid-session change only takes effect on the next VPN (re)start — log it so the
-     * limitation is diagnosable.
-     */
-    private fun publishCompiledTunPackages(summary: CompileRawSummary, logger: ((String) -> Unit)?) {
-        val changed = CompiledTunPackages.update(summary.tunIncludePackage, summary.tunExcludePackage)
-        if (changed) {
-            logger?.invoke(
-                "runtime native: tun package lists changed include=${summary.tunIncludePackage.size}" +
-                    " exclude=${summary.tunExcludePackage.size}; applied at next TUN establish" +
-                    " (a running VPN session is not re-established on reload)"
-            )
-        }
-    }
-
-    private fun logRawCompileWarnings(summary: CompileRawSummary, logger: ((String) -> Unit)?) {
-        if (logger == null) {
-            return
-        }
-        if (!summary.success) {
-            logger("runtime native: warning summary failed=${summary.error.safeNativeDiagnostic()}")
-            return
-        }
-        summary.warnings.forEachIndexed { index, warning ->
-            logger("runtime native: warning index=$index detail=${warning.safeNativeDiagnostic()}")
-        }
     }
 
     private fun validateCompiledProviderPaths(finalYaml: String, profileDir: File) {
@@ -416,7 +400,10 @@ class CompiledConfigPipeline(private val context: Context) {
 
     private companion object {
         private const val TAG = "CompiledConfigPipeline"
-        private const val NATIVE_LOAD_TIMEOUT_MS = 30_000L
+        private val compileJson = kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
         private val pathPattern = Regex("""(?m)path:\s*["']?([^"'\n]+)["']?""")
         private val userOverrideExtensions = listOf("yaml", "yml", "js")
         const val INTERNAL_RUNTIME_PREFIX = "__runtime__"

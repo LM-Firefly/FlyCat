@@ -26,7 +26,7 @@ import com.github.lmfirefly.flycat.runtime.api.session.RuntimeSpec
 interface RuntimeTransport {
     fun prepare(spec: RuntimeSpec) {}
 
-    fun start(spec: RuntimeSpec)
+    fun start(spec: RuntimeSpec, config: String? = null)
 
     fun stop()
 

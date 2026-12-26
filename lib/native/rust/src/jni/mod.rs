@@ -47,15 +47,11 @@ use crate::compiler::{
     inspect_compiled_group_names_from_raw,
     inspect_compiled_groups_from_raw,
 };
-use crate::compiler::result::{compile_error_json, encode_compile_result};
+use crate::compiler::result::{
+    compile_error_json, compile_raw_error_json, encode_compile_raw_result,
+    encode_compile_result,
+};
 use crate::model::CompileRequest;
-
-mod concord;
-
-/// Whether the process runs a side-loaded Concord kernel.
-pub(crate) fn concord_kernel_active() -> bool {
-    concord::is_active()
-}
 
 type QueryGroupNamesFn = unsafe extern "C" fn(c_int) -> *mut c_char;
 type QueryGroupFn = unsafe extern "C" fn(*const c_char, *const c_char) -> *mut c_char;
@@ -100,9 +96,6 @@ type PatchSelectorFn = unsafe extern "C" fn(*const c_char, *const c_char) -> c_i
 type PatchForceSelectorFn = unsafe extern "C" fn(*const c_char, *const c_char) -> c_int;
 type FetchAndValidFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, c_int);
 type UpdateProviderFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
-type GenKeyPairFn = unsafe extern "C" fn() -> *mut c_char;
-type VerifyKeysFn = unsafe extern "C" fn(*const c_char) -> c_int;
-type ToPublicKeysFn = unsafe extern "C" fn(*const c_char) -> *mut c_char;
 type CoreInitFn = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, c_int);
 type QueryCoreVersionFn = unsafe extern "C" fn() -> *mut c_char;
 type CompleteCallback = unsafe extern "C" fn(*mut c_void, *const c_char);
@@ -174,11 +167,6 @@ struct MihomoQuerySymbols {
     patch_force_selector: PatchForceSelectorFn,
     fetch_and_valid: FetchAndValidFn,
     update_provider: UpdateProviderFn,
-    gen_x25519_key_pair: GenKeyPairFn,
-    gen_hybrid_key_pair: GenKeyPairFn,
-    verify_secret_keys: VerifyKeysFn,
-    to_public_keys: ToPublicKeysFn,
-    verify_public_keys: VerifyKeysFn,
     core_init: CoreInitFn,
     set_complete_callback: SetCompleteCallbackFn,
     set_complete_with_string_callback: SetCompleteWithStringCallbackFn,
@@ -239,9 +227,6 @@ enum CallbackDispatchMessage {
     ReleaseObject {
         obj: usize,
     },
-    ConcordMessage {
-        payload: String,
-    },
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -263,9 +248,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
     static SYMBOLS: OnceLock<Result<MihomoQuerySymbols, String>> = OnceLock::new();
     SYMBOLS
         .get_or_init(|| {
-            if concord::is_active() {
-                return Err("concord kernel is active".to_string());
-            }
             let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
             let q_names = CString::new("queryGroupNames").map_err(|_| "invalid symbol name".to_string())?;
             let q_group = CString::new("queryGroup").map_err(|_| "invalid symbol name".to_string())?;
@@ -312,11 +294,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
             let patch_force_selector_name = CString::new("patchForceSelector").map_err(|_| "invalid symbol name".to_string())?;
             let fetch_and_valid_name = CString::new("fetchAndValid").map_err(|_| "invalid symbol name".to_string())?;
             let update_provider_name = CString::new("updateProvider").map_err(|_| "invalid symbol name".to_string())?;
-            let gen_x25519_key_pair_name = CString::new("genX25519KeyPair").map_err(|_| "invalid symbol name".to_string())?;
-            let gen_hybrid_key_pair_name = CString::new("genHybridKeyPair").map_err(|_| "invalid symbol name".to_string())?;
-            let verify_secret_keys_name = CString::new("verifySecretKeys").map_err(|_| "invalid symbol name".to_string())?;
-            let to_public_keys_name = CString::new("toPublicKeys").map_err(|_| "invalid symbol name".to_string())?;
-            let verify_public_keys_name = CString::new("verifyPublicKeys").map_err(|_| "invalid symbol name".to_string())?;
             let core_init_name = CString::new("coreInit").map_err(|_| "invalid symbol name".to_string())?;
             let set_complete_callback_name = CString::new("set_complete_callback").map_err(|_| "invalid symbol name".to_string())?;
             let set_complete_with_string_callback_name = CString::new("set_complete_with_string_callback").map_err(|_| "invalid symbol name".to_string())?;
@@ -522,26 +499,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
             if update_provider_ptr.is_null() {
                 return Err("resolve updateProvider failed".to_string());
             }
-            let gen_x25519_key_pair_ptr = unsafe { dlsym(handle, gen_x25519_key_pair_name.as_ptr()) };
-            if gen_x25519_key_pair_ptr.is_null() {
-                return Err("resolve genX25519KeyPair failed".to_string());
-            }
-            let gen_hybrid_key_pair_ptr = unsafe { dlsym(handle, gen_hybrid_key_pair_name.as_ptr()) };
-            if gen_hybrid_key_pair_ptr.is_null() {
-                return Err("resolve genHybridKeyPair failed".to_string());
-            }
-            let verify_secret_keys_ptr = unsafe { dlsym(handle, verify_secret_keys_name.as_ptr()) };
-            if verify_secret_keys_ptr.is_null() {
-                return Err("resolve verifySecretKeys failed".to_string());
-            }
-            let to_public_keys_ptr = unsafe { dlsym(handle, to_public_keys_name.as_ptr()) };
-            if to_public_keys_ptr.is_null() {
-                return Err("resolve toPublicKeys failed".to_string());
-            }
-            let verify_public_keys_ptr = unsafe { dlsym(handle, verify_public_keys_name.as_ptr()) };
-            if verify_public_keys_ptr.is_null() {
-                return Err("resolve verifyPublicKeys failed".to_string());
-            }
             let core_init_ptr = unsafe { dlsym(handle, core_init_name.as_ptr()) };
             if core_init_ptr.is_null() {
                 return Err("resolve coreInit failed".to_string());
@@ -644,11 +601,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
             let patch_force_selector: PatchForceSelectorFn = unsafe { mem::transmute(patch_force_selector_ptr) };
             let fetch_and_valid: FetchAndValidFn = unsafe { mem::transmute(fetch_and_valid_ptr) };
             let update_provider: UpdateProviderFn = unsafe { mem::transmute(update_provider_ptr) };
-            let gen_x25519_key_pair: GenKeyPairFn = unsafe { mem::transmute(gen_x25519_key_pair_ptr) };
-            let gen_hybrid_key_pair: GenKeyPairFn = unsafe { mem::transmute(gen_hybrid_key_pair_ptr) };
-            let verify_secret_keys: VerifyKeysFn = unsafe { mem::transmute(verify_secret_keys_ptr) };
-            let to_public_keys: ToPublicKeysFn = unsafe { mem::transmute(to_public_keys_ptr) };
-            let verify_public_keys: VerifyKeysFn = unsafe { mem::transmute(verify_public_keys_ptr) };
             let core_init: CoreInitFn = unsafe { mem::transmute(core_init_ptr) };
             let set_complete_callback: SetCompleteCallbackFn = unsafe { mem::transmute(set_complete_callback_ptr) };
             let set_complete_with_string_callback: SetCompleteWithStringCallbackFn = unsafe { mem::transmute(set_complete_with_string_callback_ptr) };
@@ -709,11 +661,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
                 patch_force_selector,
                 fetch_and_valid,
                 update_provider,
-                gen_x25519_key_pair,
-                gen_hybrid_key_pair,
-                verify_secret_keys,
-                to_public_keys,
-                verify_public_keys,
                 core_init,
                 set_complete_callback,
                 set_complete_with_string_callback,
@@ -737,9 +684,6 @@ fn resolve_query_core_version() -> Result<QueryCoreVersionFn, String> {
     static SYMBOL: OnceLock<Result<QueryCoreVersionFn, String>> = OnceLock::new();
     SYMBOL
         .get_or_init(|| {
-            if concord::is_active() {
-                return Err("concord kernel is active".to_string());
-            }
             let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
             let symbol_name = CString::new("queryCoreVersion").map_err(|_| "invalid symbol name".to_string())?;
 
@@ -912,9 +856,6 @@ fn resolve_mihomo_bridge_symbols() -> Result<&'static MihomoBridgeSymbols, Strin
     static SYMBOLS: OnceLock<Result<MihomoBridgeSymbols, String>> = OnceLock::new();
     SYMBOLS
         .get_or_init(|| {
-            if concord::is_active() {
-                return Err("concord kernel is active".to_string());
-            }
             let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
             let load_name = CString::new("loadCompiledRaw").map_err(|_| "invalid symbol name".to_string())?;
             let load_sync_name = CString::new("loadCompiledRawSync").map_err(|_| "invalid symbol name".to_string())?;
@@ -1022,9 +963,6 @@ fn callback_sender() -> Option<&'static SyncSender<CallbackDispatchMessage>> {
                                         let global = unsafe { env.global_from_raw::<JObject>(obj as jobject) };
                                         drop(global);
                                     }
-                                }
-                                CallbackDispatchMessage::ConcordMessage { payload } => {
-                                    concord::dispatch_message(env, &payload);
                                 }
                             }
                             Ok(())
@@ -1214,7 +1152,6 @@ fn dispatch_via_callback_thread(message: CallbackDispatchMessage) -> bool {
                 CallbackDispatchMessage::PackedTraffic { .. }
                 | CallbackDispatchMessage::ReliableStringReceived { .. }
                 | CallbackDispatchMessage::FetchComplete { .. }
-                | CallbackDispatchMessage::ConcordMessage { .. }
                 | CallbackDispatchMessage::ReleaseObject { .. } => false,
                 CallbackDispatchMessage::DroppableStringReceived { .. }
                 | CallbackDispatchMessage::FetchReport { .. } => {
@@ -1831,6 +1768,45 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
+fn parse_age_identities(input: &str) -> Result<Vec<age::x25519::Identity>, String> {
+    let mut identities = Vec::new();
+    for (index, raw_line) in input.lines().enumerate() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with("AGE-SECRET-KEY-PQ-1") {
+            return Err("hybrid age secret keys are not supported".to_string());
+        }
+        let identity = line
+            .parse::<age::x25519::Identity>()
+            .map_err(|err| format!("parse age secret key at line {}: {err}", index + 1))?;
+        identities.push(identity);
+    }
+    if identities.is_empty() {
+        return Err("no supported age secret keys found".to_string());
+    }
+    Ok(identities)
+}
+
+fn parse_age_recipients(input: &str) -> Result<Vec<age::x25519::Recipient>, String> {
+    let mut recipients = Vec::new();
+    for (index, raw_line) in input.lines().enumerate() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let recipient = line
+            .parse::<age::x25519::Recipient>()
+            .map_err(|err| format!("parse age public key at line {}: {err}", index + 1))?;
+        recipients.push(recipient);
+    }
+    if recipients.is_empty() {
+        return Err("no age public keys found".to_string());
+    }
+    Ok(recipients)
+}
+
 /// Derives the age public key for a secret key, or "" when it does not parse.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativeAgePublicKey<
@@ -1869,6 +1845,54 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
 ) -> jstring {
     env.with_env(|env| Ok::<_, jni::errors::Error>(handle_compile_request(env, request_json)))
         .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+// Compiler-facing compile entry. Bound to the Kotlin `Compiler` object.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Compiler_nativeCompile<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _compiler: JObject<'local>,
+    request_json: JString<'local>,
+) -> jstring {
+    env.with_env(|env| Ok::<_, jni::errors::Error>(handle_compile_request(env, request_json)))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+// Raw compile: returns CompileRawResult{configRaw,...}. The only mode that decrypts an
+// age-encrypted profile. Bound to the Kotlin `Compiler` object.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Compiler_nativeCompileRaw<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _compiler: JObject<'local>,
+    request_json: JString<'local>,
+) -> jstring {
+    env.with_env(|env| Ok::<_, jni::errors::Error>(handle_compile_raw_request(env, request_json)))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+fn handle_compile_raw_request(env: &mut Env, request_json: JString) -> jstring {
+    let payload = match request_json.try_to_string(env) {
+        Ok(value) => value,
+        Err(err) => {
+            env.exception_clear();
+            return new_java_string(env, compile_raw_error_json(format!("read JNI request: {err}")));
+        }
+    };
+
+    let result = catch_compiler_panic(|| match serde_json::from_str::<CompileRequest>(&payload) {
+        Ok(request) => compile_raw_request(request),
+        Err(err) => Err(format!("decode override request: {err}")),
+    });
+
+    let response_json = match result {
+        Ok(result) => encode_compile_raw_result(result),
+        Err(err) => compile_raw_error_json(err),
+    };
+    new_java_string(env, response_json)
 }
 
 #[unsafe(no_mangle)]
@@ -3008,21 +3032,17 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     _bridge: JObject<'local>,
 ) -> jstring {
     env.with_env(|env| {
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
-        };
-        let raw_ptr = unsafe { (symbols.gen_x25519_key_pair)() };
-        if raw_ptr.is_null() {
-            return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
-        }
-        let response = unsafe { CStr::from_ptr(raw_ptr) }.to_string_lossy().into_owned();
-        unsafe { free(raw_ptr.cast()) };
-        Ok::<_, jni::errors::Error>(new_java_string(env, response))
+        let identity = age::x25519::Identity::generate();
+        let secret = identity.to_string().expose_secret().to_string();
+        let public = identity.to_public().to_string();
+        let json = serde_json::json!({ "secretKey": secret, "publicKey": public }).to_string();
+        Ok::<_, jni::errors::Error>(new_java_string(env, json))
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
+// Hybrid (post-quantum) key generation is not available in the Rust age bindings; it returns
+// null, matching the compiler's rejection of hybrid secret keys.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativeGenHybridKeyPair<
     'local,
@@ -3030,20 +3050,8 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     mut env: EnvUnowned<'local>,
     _bridge: JObject<'local>,
 ) -> jstring {
-    env.with_env(|env| {
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
-        };
-        let raw_ptr = unsafe { (symbols.gen_hybrid_key_pair)() };
-        if raw_ptr.is_null() {
-            return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
-        }
-        let response = unsafe { CStr::from_ptr(raw_ptr) }.to_string_lossy().into_owned();
-        unsafe { free(raw_ptr.cast()) };
-        Ok::<_, jni::errors::Error>(new_java_string(env, response))
-    })
-    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+    env.with_env(|_env| Ok::<_, jni::errors::Error>(std::ptr::null_mut()))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -3058,10 +3066,6 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
         if secret_keys.as_raw().is_null() {
             return Ok::<_, jni::errors::Error>(false as jboolean);
         }
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(false as jboolean),
-        };
         let secret_keys_s = match secret_keys.try_to_string(env) {
             Ok(s) => s,
             Err(_) => {
@@ -3069,8 +3073,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
                 return Ok::<_, jni::errors::Error>(false as jboolean);
             }
         };
-        let secret_keys_c = CString::new(secret_keys_s).unwrap_or_default();
-        let ok = unsafe { (symbols.verify_secret_keys)(secret_keys_c.as_ptr()) != 0 };
+        let ok = parse_age_identities(&secret_keys_s).is_ok();
         Ok::<_, jni::errors::Error>(ok as jboolean)
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -3088,10 +3091,6 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
         if secret_keys.as_raw().is_null() {
             return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
         }
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
-        };
         let secret_keys_s = match secret_keys.try_to_string(env) {
             Ok(s) => s,
             Err(_) => {
@@ -3099,13 +3098,18 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
                 return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
             }
         };
-        let secret_keys_c = CString::new(secret_keys_s).unwrap_or_default();
-        let raw_ptr = unsafe { (symbols.to_public_keys)(secret_keys_c.as_ptr()) };
-        if raw_ptr.is_null() {
-            return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
-        }
-        let response = unsafe { CStr::from_ptr(raw_ptr) }.to_string_lossy().into_owned();
-        unsafe { free(raw_ptr.cast()) };
+        let identities = match parse_age_identities(&secret_keys_s) {
+            Ok(value) => value,
+            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
+        };
+        let public_keys: Vec<String> = identities
+            .into_iter()
+            .map(|identity| identity.to_public().to_string())
+            .collect();
+        let response = match serde_json::to_string(&public_keys) {
+            Ok(value) => value,
+            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
+        };
         Ok::<_, jni::errors::Error>(new_java_string(env, response))
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -3123,10 +3127,6 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
         if public_keys.as_raw().is_null() {
             return Ok::<_, jni::errors::Error>(false as jboolean);
         }
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(false as jboolean),
-        };
         let public_keys_s = match public_keys.try_to_string(env) {
             Ok(s) => s,
             Err(_) => {
@@ -3134,8 +3134,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
                 return Ok::<_, jni::errors::Error>(false as jboolean);
             }
         };
-        let public_keys_c = CString::new(public_keys_s).unwrap_or_default();
-        let ok = unsafe { (symbols.verify_public_keys)(public_keys_c.as_ptr()) != 0 };
+        let ok = parse_age_recipients(&public_keys_s).is_ok();
         Ok::<_, jni::errors::Error>(ok as jboolean)
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -3496,7 +3495,9 @@ fn new_java_string(env: &mut Env, content: String) -> jstring {
 
 #[cfg(test)]
 mod tests {
-    use super::catch_compiler_panic;
+    use age::secrecy::ExposeSecret;
+
+    use super::{catch_compiler_panic, parse_age_identities, parse_age_recipients};
 
     #[test]
     fn compiler_panic_becomes_a_compile_error() {
@@ -3505,5 +3506,27 @@ mod tests {
             result,
             Err("native override compiler panicked: Boa collector failure".to_string())
         );
+    }
+
+    #[test]
+    fn age_key_helpers_parse_x25519_keys_without_go() {
+        let identity = age::x25519::Identity::generate();
+        let secret = identity.to_string().expose_secret().to_string();
+        let recipient = identity.to_public().to_string();
+
+        let identities = parse_age_identities(&format!("# generated\n{secret}\n"))
+            .expect("x25519 secret key must parse");
+        assert_eq!(identities.len(), 1);
+        assert_eq!(identities[0].to_public().to_string(), recipient);
+
+        let recipients = parse_age_recipients(&recipient).expect("x25519 public key must parse");
+        assert_eq!(recipients.len(), 1);
+    }
+
+    #[test]
+    fn age_key_helpers_reject_hybrid_and_empty_input() {
+        assert!(parse_age_identities("AGE-SECRET-KEY-PQ-1EXAMPLE").is_err());
+        assert!(parse_age_identities("").is_err());
+        assert!(parse_age_recipients("").is_err());
     }
 }

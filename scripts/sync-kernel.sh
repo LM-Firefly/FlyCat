@@ -28,15 +28,22 @@ GOLANG_MAIN="$PROJECT_ROOT/lib/native/go"
 MIHOMO_DIR="$GOLANG_ROOT/mihomo"
 CONCORD_ROOT="$PROJECT_ROOT/lib/concord"
 CONCORD_DIR="$CONCORD_ROOT/concord"
+CLASH_RS_ROOT="$PROJECT_ROOT/lib/clash-rs"
+CLASH_RS_DIR="$CLASH_RS_ROOT/clash-rs"
+MEOW_RS_ROOT="$PROJECT_ROOT/lib/meow-rs"
+MEOW_RS_DIR="$MEOW_RS_ROOT/meow-rs"
 
 usage() {
-  echo "Usage: $(basename "$0") <alpha|meta|smart|concord>"
+  echo "Usage: $(basename "$0") <alpha|meta|smart|concord|clash-rs|meow-rs>"
   exit 1
 }
 
 CHOICE="${1:-}"
-# mihomo：Go 内核源码；concord：Rust 内核源码。
+# mihomo：Go 内核源码；concord/clash-rs/meow-rs：Rust 内核源码。
 KIND=mihomo
+# Selected Rust kernel source (set by the case below for Rust kinds only).
+RUST_DIR=""
+RUST_DIR_REL=""
 case "$CHOICE" in
   alpha|Alpha)
     REPO_URL="https://github.com/MetaCubeX/mihomo.git"
@@ -58,6 +65,24 @@ case "$CHOICE" in
     REPO_URL="${CONCORD_REPO:-https://github.com/concord-net/concord.git}"
     BRANCH_NAME="${CONCORD_REF:-main}"
     VERSION_SUFFIX=""
+    RUST_DIR="$CONCORD_DIR"
+    RUST_DIR_REL="lib/concord/concord"
+    ;;
+  clash-rs|Clash-Rs)
+    KIND=clash-rs
+    REPO_URL="${CLASH_RS_REPO:-https://github.com/oxi-proxy/clash-rs.git}"
+    BRANCH_NAME="${CLASH_RS_REF:-master}"
+    VERSION_SUFFIX=""
+    RUST_DIR="$CLASH_RS_DIR"
+    RUST_DIR_REL="lib/clash-rs/clash-rs"
+    ;;
+  meow-rs|Meow-Rs)
+    KIND=meow-rs
+    REPO_URL="${MEOW_RS_REPO:-https://github.com/meow-rs/meow-rs.git}"
+    BRANCH_NAME="${MEOW_RS_REF:-main}"
+    VERSION_SUFFIX=""
+    RUST_DIR="$MEOW_RS_DIR"
+    RUST_DIR_REL="lib/meow-rs/meow-rs"
     ;;
   *)
     usage
@@ -126,35 +151,36 @@ sync_repo() {
   git clone --branch "$BRANCH_NAME" --single-branch "$REPO_URL" "$MIHOMO_DIR"
 }
 
-sync_concord_repo() {
-  if [ -d "$CONCORD_DIR" ]; then
-    echo "Removing existing directory $CONCORD_DIR"
-    rm -rf "$CONCORD_DIR"
+sync_rust_repo() {
+  if [ -d "$RUST_DIR" ]; then
+    echo "Removing existing directory $RUST_DIR"
+    rm -rf "$RUST_DIR"
   fi
-  mkdir -p "$CONCORD_ROOT"
-  echo "Cloning $REPO_URL (branch $BRANCH_NAME) -> $CONCORD_DIR"
-  git clone --branch "$BRANCH_NAME" --single-branch "$REPO_URL" "$CONCORD_DIR"
+  mkdir -p "$(dirname "$RUST_DIR")"
+  echo "Cloning $REPO_URL (branch $BRANCH_NAME) -> $RUST_DIR"
+  git clone --branch "$BRANCH_NAME" --single-branch "$REPO_URL" "$RUST_DIR"
 }
 
-update_concord_properties() {
+update_rust_properties() {
   tmp_file="$KERNEL_PROPERTIES.tmp.$$"
   : > "$tmp_file"
   seen_repo=0
   seen_branch=0
   seen_dir=0
+  prop_prefix="external.$KIND"
 
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
-      external.concord.repo=*)
-        echo "external.concord.repo=$REPO_URL" >> "$tmp_file"
+      "$prop_prefix.repo="*)
+        echo "$prop_prefix.repo=$REPO_URL" >> "$tmp_file"
         seen_repo=1
         ;;
-      external.concord.branch=*)
-        echo "external.concord.branch=$BRANCH_NAME" >> "$tmp_file"
+      "$prop_prefix.branch="*)
+        echo "$prop_prefix.branch=$BRANCH_NAME" >> "$tmp_file"
         seen_branch=1
         ;;
-      external.concord.dir=*)
-        echo "external.concord.dir=lib/concord/concord" >> "$tmp_file"
+      "$prop_prefix.dir="*)
+        echo "$prop_prefix.dir=$RUST_DIR_REL" >> "$tmp_file"
         seen_dir=1
         ;;
       *)
@@ -164,17 +190,17 @@ update_concord_properties() {
   done < "$KERNEL_PROPERTIES"
 
   if [ "$seen_repo" -eq 0 ]; then
-    echo "external.concord.repo=$REPO_URL" >> "$tmp_file"
+    echo "$prop_prefix.repo=$REPO_URL" >> "$tmp_file"
   fi
   if [ "$seen_branch" -eq 0 ]; then
-    echo "external.concord.branch=$BRANCH_NAME" >> "$tmp_file"
+    echo "$prop_prefix.branch=$BRANCH_NAME" >> "$tmp_file"
   fi
   if [ "$seen_dir" -eq 0 ]; then
-    echo "external.concord.dir=lib/concord/concord" >> "$tmp_file"
+    echo "$prop_prefix.dir=$RUST_DIR_REL" >> "$tmp_file"
   fi
 
   mv "$tmp_file" "$KERNEL_PROPERTIES"
-  echo "Updated kernel.properties -> concord repo=$REPO_URL branch=$BRANCH_NAME"
+  echo "Updated kernel.properties -> $KIND repo=$REPO_URL branch=$BRANCH_NAME"
 }
 
 run_tidy() {
@@ -189,8 +215,10 @@ run_tidy() {
   )
 }
 
+# $1 = source tree to patch, $2 = directory holding the *.patch files.
 apply_patches() {
-  PATCH_FILES_DIR="$PROJECT_ROOT/.github/patches/mihomo"
+  PATCH_TARGET_DIR="$1"
+  PATCH_FILES_DIR="$2"
   if [ ! -d "$PATCH_FILES_DIR" ]; then
     echo "No patches directory found at $PATCH_FILES_DIR, skipping"
     return
@@ -217,8 +245,8 @@ apply_patches() {
       echo "Applying patch: $basename_patch"
     fi
 
-    if git -C "$MIHOMO_DIR" apply --check --ignore-whitespace "$effective_patch" 2>/dev/null; then
-      git -C "$MIHOMO_DIR" apply --ignore-whitespace "$effective_patch"
+    if git -C "$PATCH_TARGET_DIR" apply --check --ignore-whitespace "$effective_patch" 2>/dev/null; then
+      git -C "$PATCH_TARGET_DIR" apply --ignore-whitespace "$effective_patch"
     else
       echo "ERROR: patch $basename_patch did not apply cleanly" >&2; exit 1
     fi
@@ -231,15 +259,17 @@ apply_patches() {
   fi
 }
 
-if [ "$KIND" = concord ]; then
-  update_concord_properties
-  sync_concord_repo
-else
+if [ "$KIND" = mihomo ]; then
   update_kernel_properties
   sync_repo
-  apply_patches
+  apply_patches "$MIHOMO_DIR" "$PROJECT_ROOT/.github/patches/mihomo"
   run_tidy "$GOLANG_ROOT"
   run_tidy "$GOLANG_MAIN"
+else
+  # Rust runtime: concord | clash-rs | meow-rs
+  update_rust_properties
+  sync_rust_repo
+  apply_patches "$RUST_DIR" "$PROJECT_ROOT/.github/patches/$KIND"
 fi
 
 echo "Done: selected $CHOICE"

@@ -19,11 +19,17 @@
  *
  */
 
-package com.github.lmfirefly.flycat.core.bridge
+//go:build with_ebpf
 
-import androidx.annotation.Keep
+package main
 
-@Keep
-interface LogcatInterface {
-    fun received(jsonPayload: String)
-}
+/*
+#include "kernel_abi.h"
+*/
+import "C"
+
+// GoCoreBuilder checks that the selected mihomo source actually ships
+// listener/sing_ebpf before building with with_ebpf, so a mismatched build
+// fails instead of advertising an unavailable capability. Keep this file free
+// of the optional package import so go mod tidy succeeds for sources without it.
+const descriptorExtraCapabilities uint32 = uint32(C.KERNEL_CAP_EBPF)

@@ -22,29 +22,34 @@
 package com.github.lmfirefly.flycat.runtime.service.session.transport
 
 import com.github.lmfirefly.flycat.core.Clash
+import com.github.lmfirefly.flycat.core.Global
+import com.github.lmfirefly.flycat.core.kernel.CoreProcess
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.runtime.api.session.RuntimeSpec
+import com.github.lmfirefly.flycat.runtime.service.config.ServiceStore
 import com.github.lmfirefly.flycat.runtime.service.session.telemetry.RuntimeStartupLogStore
 import com.topjohnwu.superuser.Shell
 
-class RootTunTransport : RuntimeTransport {
+class RootTunTransport(
+    private val store: ServiceStore = ServiceStore(),
+) : RuntimeTransport {
     private val startupLogStore = RuntimeStartupLogStore(
         com.github.lmfirefly.flycat.core.Global.application,
         RuntimeStartupLogStore.Scope.ROOT_TUN,
     )
 
-    override fun start(spec: RuntimeSpec) {
+    override fun start(spec: RuntimeSpec, config: String?) {
         when (spec.runMode) {
             RunMode.Tun -> {
-                val config = spec.rootTunConfig ?: error("root tun config missing")
                 startupLogStore.append("ROOT_TUN transport start: begin (TUN mode)")
-                Clash.startRootTun(config)?.let { error(it) }
+                val finalYaml = config ?: error("compiled config is missing")
+                CoreProcess(Global.application).startRoot("tun", finalYaml, store.controlChannel)
                 startupLogStore.append("ROOT_TUN transport start: done (TUN mode)")
             }
             RunMode.Ebpf -> {
                 startupLogStore.append("ROOT_TUN transport start: begin (eBPF mode)")
-                val config = spec.rootTunConfig ?: error("eBPF profile config missing")
-                Clash.startRootTun(config)?.let { error(it) }
+                val finalYaml = config ?: error("compiled config is missing")
+                CoreProcess(Global.application).startRoot("ebpf", finalYaml, store.controlChannel)
                 startupLogStore.append("ROOT_TUN transport start: done (eBPF mode)")
             }
             else -> error("RootTunTransport does not support ${spec.runMode}")
@@ -59,11 +64,11 @@ class RootTunTransport : RuntimeTransport {
     }
 
     companion object {
-        /** Finds the root daemon PID by scanning /proc for the kernel executable (libmihomo.so / libconcord.so). */
+        /** Finds the root daemon PID by scanning /proc for the kernel shell executable (libmihomo.so). */
         fun findMihomoPid(): Int? = runCatching {
             Shell.cmd(
                 "for proc in /proc/[0-9]*; do " + "pid=\${proc##*/}; exe=\$(readlink \"\$proc/exe\" 2>/dev/null); " +
-                    "case \"\${exe%% *}\" in */libmihomo.so|*/libconcord.so) echo \$pid;; esac; " + "done"
+                    "case \"\${exe%% *}\" in */libmihomo.so) echo \$pid;; esac; " + "done"
             ).exec().out.mapNotNull { it.trim().toIntOrNull() }.firstOrNull()
         }.getOrNull()
     }

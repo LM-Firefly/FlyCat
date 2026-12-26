@@ -49,11 +49,6 @@ on:
         required: false
         type: string
         default: ""
-      kernel_kind:
-        description: "Bundled kernel kind: mihomo (default) or concord; passed to Gradle as kernel.kind."
-        required: false
-        type: string
-        default: mihomo
 
 permissions:
   contents: read
@@ -117,8 +112,10 @@ jobs:
         run: |
           set -eu
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            test -f "jniLibs/${abi}/libmihomo.so" || test -f "jniLibs/${abi}/libconcord.so"
+            test -f "jniLibs/${abi}/libmihomo.so"
+            test -f "jniLibs/${abi}/libcompat.so"
             test -f "jniLibs/${abi}/liboverride.so"
+            test -f "jniLibs/${abi}/libmihomocore.so"
           done
           test -f "build/generated/assets/geo/geoip.metadb.xz"
           test -f "build/generated/assets/geo/geosite.dat.xz"
@@ -167,7 +164,6 @@ jobs:
               -Pbuild.hash="${BUILD_HASH:0:8}" \
               -Pbuild.branch="${BUILD_BRANCH}" \
               -Pmmkv.line="${mmkv_line}" \
-              -Pkernel.kind="${{ inputs.kernel_kind }}" \
               $EXTRA_ARGS \
               :${{ inputs.module }}:assembleRelease \
               :${{ inputs.module }}:publishReleaseApks

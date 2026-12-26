@@ -23,6 +23,10 @@ pub fn compile_error_json(message: impl Into<String>) -> String {
     .unwrap_or_else(|_| COMPILE_ERROR_FALLBACK.to_string())
 }
 
+pub fn encode_compile_raw_result(result: CompileRawResult) -> String {
+    serde_json::to_string(&result).unwrap_or_else(|_| COMPILE_RAW_ERROR_FALLBACK.to_string())
+}
+
 pub fn compile_raw_error_json(message: impl Into<String>) -> String {
     serde_json::to_string(&CompileRawResult {
         success: false,

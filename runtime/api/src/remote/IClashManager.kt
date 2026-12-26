@@ -29,7 +29,6 @@ import com.github.lmfirefly.flycat.core.model.ProviderList
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
-import com.github.lmfirefly.flycat.core.model.traffic.UsageBatch
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 
 interface IClashManager {
@@ -64,12 +63,6 @@ interface IClashManager {
     suspend fun closeAllConnections()
 
     suspend fun drainClosedConnections(): List<ConnectionInfo>
-
-    suspend fun takeUsage(): UsageBatch?
-
-    suspend fun ackUsage(id: Long)
-
-    suspend fun stopUsage()
 
     suspend fun healthCheck(group: String)
 

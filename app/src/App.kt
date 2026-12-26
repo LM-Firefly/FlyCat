@@ -162,7 +162,6 @@ class App : Application() {
             applicationId = BuildConfig.APPLICATION_ID,
             uiBuildId = BuildConfig.UI_BUILD_ID,
             kernelGitVersion = BuildConfig.KERNEL_GIT_VERSION,
-            bundledKernelKind = BuildConfig.KERNEL_KIND,
         )
         Components.register(mainActivityClassName = MainActivity::class.java.name, proxySheetActivityClassName = ProxySheetActivity::class.java.name)
         Timber.d("Core infrastructure initialized")

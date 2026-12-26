@@ -55,6 +55,15 @@ data class CompileResult(
 )
 
 @Serializable
+data class CompileRawResult(
+    val success: Boolean,
+    val fingerprint: String = "",
+    val configRaw: String = "",
+    val warnings: List<String> = emptyList(),
+    val error: String? = null,
+)
+
+@Serializable
 data class NativeInspectResult(
     val success: Boolean,
     val payload: String = "",

@@ -253,12 +253,6 @@ fn validate_geosite_matcher(object: &JsonMap<String, JsonValue>) -> Result<(), S
 use std::ffi::{c_char, CStr, CString};
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::os::raw::c_int;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::mem;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::os::raw::c_void;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-use std::sync::OnceLock;
 
 use crate::compiler::result::{compile_raw_error_json};
 
@@ -279,80 +273,6 @@ struct NativeInspectResult {
     success: bool,
     payload: String,
     error: Option<String>,
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-type InspectCompiledGroupsResultFn = unsafe extern "C" fn(*const c_char, *const c_char, c_int) -> *mut c_char;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-type InspectCompiledGroupNamesFn = unsafe extern "C" fn(*const c_char, c_int) -> *mut c_char;
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-struct MihomoInspectSymbols {
-    inspect_compiled_groups_result: InspectCompiledGroupsResultFn,
-    inspect_compiled_group_names: InspectCompiledGroupNamesFn,
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-const RTLD_NOW: c_int = 0x00002;
-#[cfg(any(target_os = "linux", target_os = "android"))]
-const RTLD_NOLOAD: c_int = 0x00004;
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-#[link(name = "dl")]
-unsafe extern "C" {
-    fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    fn free(ptr: *mut c_void);
-}
-
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn resolve_mihomo_inspect_symbols() -> Result<&'static MihomoInspectSymbols, String> {
-    static SYMBOLS: OnceLock<Result<MihomoInspectSymbols, String>> = OnceLock::new();
-    SYMBOLS
-        .get_or_init(|| {
-            if concord_active() {
-                return Err("concord kernel is active".to_string());
-            }
-            let lib_name = CString::new("libmihomo.so").map_err(|_| "invalid lib name".to_string())?;
-            let symbol_name = CString::new("inspectCompiledGroupsResult")
-                .map_err(|_| "invalid symbol name".to_string())?;
-            let symbol_group_names = CString::new("inspectCompiledGroupNames")
-                .map_err(|_| "invalid symbol name".to_string())?;
-
-            // Try NOLOAD first (already loaded by runtime), then fallback to normal open.
-            let mut handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
-            if handle.is_null() {
-                handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW) };
-            }
-            if handle.is_null() {
-                return Err("open libmihomo.so failed".to_string());
-            }
-
-            let fn_ptr = unsafe { dlsym(handle, symbol_name.as_ptr()) };
-            if fn_ptr.is_null() {
-                return Err("resolve inspectCompiledGroupsResult failed".to_string());
-            }
-            let fn_names_ptr = unsafe { dlsym(handle, symbol_group_names.as_ptr()) };
-            if fn_names_ptr.is_null() {
-                return Err("resolve inspectCompiledGroupNames failed".to_string());
-            }
-
-            let inspect_compiled_groups_result: InspectCompiledGroupsResultFn = unsafe { mem::transmute(fn_ptr) };
-            let inspect_compiled_group_names: InspectCompiledGroupNamesFn = unsafe { mem::transmute(fn_names_ptr) };
-
-            Ok(MihomoInspectSymbols {
-                inspect_compiled_groups_result,
-                inspect_compiled_group_names,
-            })
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
-/// Whether the process runs a side-loaded Concord kernel.
-#[cfg(any(target_os = "linux", target_os = "android"))]
-fn concord_active() -> bool {
-    crate::jni::concord_kernel_active()
 }
 
 /// Group names straight from the compiled document, for a kernel that has no
@@ -381,25 +301,7 @@ pub(crate) fn inspect_compiled_group_names_from_raw(
     config_raw_json: &str,
     exclude_not_selectable: bool,
 ) -> Option<String> {
-    if concord_active() {
-        return inspect_group_names_from_raw(config_raw_json, exclude_not_selectable);
-    }
-    let symbols = resolve_mihomo_inspect_symbols().ok()?;
-    let config_raw = CString::new(config_raw_json).ok()?;
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_group_names)(
-            config_raw.as_ptr(),
-            if exclude_not_selectable { 1 } else { 0 },
-        )
-    };
-    if raw_ptr.is_null() {
-        return None;
-    }
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-    Some(response)
+    inspect_group_names_from_raw(config_raw_json, exclude_not_selectable)
 }
 
 /// Quote a scalar as a YAML double-quoted string.
@@ -455,30 +357,10 @@ fn inspect_groups_payload_from_raw(
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) fn inspect_compiled_groups_from_raw(
     config_raw_json: &str,
-    profile_dir: &str,
+    _profile_dir: &str,
     exclude_not_selectable: bool,
 ) -> Option<String> {
-    if concord_active() {
-        return inspect_groups_payload_from_raw(config_raw_json, exclude_not_selectable);
-    }
-    let symbols = resolve_mihomo_inspect_symbols().ok()?;
-    let config_raw = CString::new(config_raw_json).ok()?;
-    let profile_dir_c = CString::new(profile_dir).ok()?;
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_groups_result)(
-            config_raw.as_ptr(),
-            profile_dir_c.as_ptr(),
-            if exclude_not_selectable { 1 } else { 0 },
-        )
-    };
-    if raw_ptr.is_null() {
-        return None;
-    }
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-    Some(response)
+    inspect_groups_payload_from_raw(config_raw_json, exclude_not_selectable)
 }
 
 /// # Safety
@@ -682,7 +564,7 @@ pub unsafe extern "C" fn override_compile_inspect_tun_route_exclude_address(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn override_compile_and_inspect_groups(
     request_json: *const c_char,
-    profile_dir: *const c_char,
+    _profile_dir: *const c_char,
     exclude_not_selectable: c_int,
 ) -> *mut c_char {
     if request_json.is_null() {
@@ -724,51 +606,8 @@ pub unsafe extern "C" fn override_compile_and_inspect_groups(
         }
     };
 
-    if concord_active() {
-        let response = inspect_groups_payload_from_raw(&compile.config_raw, exclude_not_selectable != 0)
-            .unwrap_or_else(|| encode_inspect_error("inspect compiled groups failed"));
-        return CString::new(response).unwrap_or_default().into_raw();
-    }
-
-    let symbols = match resolve_mihomo_inspect_symbols() {
-        Ok(s) => s,
-        Err(err) => {
-            return CString::new(encode_inspect_error(err))
-                .unwrap_or_default()
-                .into_raw();
-        }
-    };
-
-    let config_raw = CString::new(compile.config_raw)
-        .unwrap_or_else(|_| CString::new("{}").unwrap_or_default());
-    let profile_dir_c = if profile_dir.is_null() {
-        CString::new("").unwrap_or_default()
-    } else {
-        match unsafe { CStr::from_ptr(profile_dir) }.to_str() {
-            Ok(s) => CString::new(s).unwrap_or_default(),
-            Err(_) => CString::new("").unwrap_or_default(),
-        }
-    };
-
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_groups_result)(
-            config_raw.as_ptr(),
-            profile_dir_c.as_ptr(),
-            exclude_not_selectable,
-        )
-    };
-
-    if raw_ptr.is_null() {
-        return CString::new(encode_inspect_error("inspect compiled groups failed"))
-            .unwrap_or_default()
-            .into_raw();
-    }
-
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-
+    let response = inspect_groups_payload_from_raw(&compile.config_raw, exclude_not_selectable != 0)
+        .unwrap_or_else(|| encode_inspect_error("inspect compiled groups failed"));
     CString::new(response).unwrap_or_default().into_raw()
 }
 
@@ -800,29 +639,9 @@ pub unsafe extern "C" fn override_compile_and_inspect_group_names(
         Err(_) => return std::ptr::null_mut(),
     };
 
-    let symbols = match resolve_mihomo_inspect_symbols() {
-        Ok(s) => s,
-        Err(_) => return std::ptr::null_mut(),
-    };
-
-    let config_raw = CString::new(compile.config_raw)
-        .unwrap_or_else(|_| CString::new("{}").unwrap_or_default());
-
-    let raw_ptr = unsafe {
-        (symbols.inspect_compiled_group_names)(
-            config_raw.as_ptr(),
-            exclude_not_selectable,
-        )
-    };
-    if raw_ptr.is_null() {
-        return std::ptr::null_mut();
-    }
-
-    let response = unsafe { CStr::from_ptr(raw_ptr) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { free(raw_ptr.cast()) };
-    CString::new(response).unwrap_or_default().into_raw()
+    inspect_group_names_from_raw(&compile.config_raw, exclude_not_selectable != 0)
+        .and_then(|s| CString::new(s).ok().map(CString::into_raw))
+        .unwrap_or(std::ptr::null_mut())
 }
 
 /// # Safety
