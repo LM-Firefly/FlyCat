@@ -1,39 +1,5 @@
-From: FlyCat local customization
-Subject: [PATCH] tunnel/statistic + adapter: traffic push & dormancy ticker, exit-probe handshake fix (smart)
-
-Add OnJoin/OnLeave/OnTrafficUpdate callbacks to Manager for real-time
-traffic statistics push to the Android layer, and replace the always-on
-1s statistics ticker with the wake/dormancy ticker from the eBPF
-channel's power work: handle() sleeps while idle and is re-armed by
-wakeTraffic() when traffic arrives, so idle periods produce no wakeups.
-Pushes ride the same tick -- fired when traffic flowed or the rate
-changed, including the drop to zero before dormancy -- and lastPushed*
-are atomic.
-
-Rate-limit updateMemory to one shared RSS sample per second behind a
-mutex and switch the memory field to atomic.Uint64, so dashboard
-polling stops re-sampling RSS per request.
-
-Add InitialUpload/InitialDownload fields to TrackerInfo so consumers
-can compute per-connection traffic deltas without maintaining external
-baselines (B1 design: delta at source); the touched literals are gofmt
-aligned like the eBPF variant. Drive-by: drop a stray blank line at
-EOF left by the upstream tree (gofmt).
-
-This single patch supersedes the former separate idle-dormancy patch:
-the two were an atomic unit (0004's pre-image was 0002's post-image).
-Not needed on the eBPF channel, whose upstream already carries the
-dormancy design.
-
-Also repair the smart exit-probe call site left behind by vernesong's
-merge of upstream Alpha: BuildWebsocketHandshakeState gained a
-*component/tls.Config parameter (ECH-aware outer ALPN) and every other
-call site (vmess, shadowtls) moved to the two-argument form, but
-adapter.statusRequest still passed one argument, breaking the smart
-build. Pass the UConfig that already backs uConn, matching the upstream
-call sites.
 diff --git a/tunnel/statistic/manager.go b/tunnel/statistic/manager.go
-index 69ea5928c..fa2609aa2 100644
+index 69ea5928c23d49cc82bc3ee6f19d35430047923a..fa2609aa243c3e112d0844a03c4087f715b627fd 100644
 --- a/tunnel/statistic/manager.go
 +++ b/tunnel/statistic/manager.go
 @@ -1,7 +1,9 @@
@@ -229,7 +195,7 @@ index 69ea5928c..fa2609aa2 100644
  }
 -
 diff --git a/tunnel/statistic/tracker.go b/tunnel/statistic/tracker.go
-index 3172210db..56c942734 100644
+index 3172210dbeefbe5cd52813de2c9d5c461050969b..56c94273441a250a7cea854a2a46c927bf36a847 100644
 --- a/tunnel/statistic/tracker.go
 +++ b/tunnel/statistic/tracker.go
 @@ -48,6 +48,8 @@ type TrackerInfo struct {
@@ -291,16 +257,3 @@ index 3172210db..56c942734 100644
  		},
  		pushToManager:        pushToManager,
  		uploadBucketWindow:   newBucketWindow(10, 100),
-diff --git a/adapter/adapter.go b/adapter/adapter.go
-index 6db1e6eb..c107a605 100644
---- a/adapter/adapter.go
-+++ b/adapter/adapter.go
-@@ -557,7 +557,7 @@ func (p *Proxy) statusRequest(ctx context.Context, rawURL string, extraHeader ht
- 			uCfg := tls.UConfig(tlsConfig)
- 			uCfg.ServerName = serverName
- 			uConn := tls.UClient(rawConn, uCfg, fingerprint)
--			if err := tls.BuildWebsocketHandshakeState(uConn); err != nil {
-+			if err := tls.BuildWebsocketHandshakeState(uConn, uCfg); err != nil {
- 				_ = rawConn.Close()
- 				return nil, err
- 			}
