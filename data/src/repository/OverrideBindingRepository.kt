@@ -23,7 +23,6 @@ package com.github.lmfirefly.flycat.data.repository
 
 import com.github.lmfirefly.flycat.core.contract.ProfileBindingReader
 import com.github.lmfirefly.flycat.core.model.OverrideSpec
-import com.github.lmfirefly.flycat.core.model.override.OverrideMetadata
 import com.github.lmfirefly.flycat.core.model.profile.ProfileBinding
 import com.github.lmfirefly.flycat.data.store.OverrideConfigStore
 import com.github.lmfirefly.flycat.data.store.ProfileBindingProvider
@@ -62,12 +61,9 @@ class OverrideBindingRepository(private val configStore: OverrideConfigStore, pr
     private suspend fun resolveBindingIds(binding: ProfileBinding?): List<String> {
         if (binding == null) { return emptyList() }
         return withContext(Dispatchers.IO) {
-            buildList {
-                binding.overrideIds.forEach { overrideId ->
-                    if (isLegacyPresetOverrideId(overrideId) || OverrideConfigStore.isInternalRuntimeConfig(overrideId)) { return@forEach }
-                    if (configStore.getConfigFilePath(overrideId) != null) { add(overrideId) }
-                }
-            }.distinct()
+            ProfileBinding.executableIds(binding.overrideIds).filter { overrideId ->
+                configStore.getConfigFilePath(overrideId) != null
+            }
         }
     }
 
@@ -80,6 +76,4 @@ class OverrideBindingRepository(private val configStore: OverrideConfigStore, pr
             }
         }
     }
-
-    private fun isLegacyPresetOverrideId(overrideId: String): Boolean = overrideId.startsWith(OverrideMetadata.LEGACY_SYSTEM_PREFIX)
 }

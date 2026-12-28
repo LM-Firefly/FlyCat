@@ -36,10 +36,24 @@ import org.koin.compose.koinInject
 
 @Composable
 fun OverrideScreen(navigator: Navigator) {
+    OverrideListContent(navigator = navigator, onNavigateBack = { navigator.pop() })
+}
+
+/**
+ * 覆写列表内容（配置页双 tab 内嵌与 Route.Override 整页共用）。[onNavigateBack] 为 null 时不渲染返回键；
+ * [tabRow] 非空时渲染在页面 TopBar 下方（配置页双 tab 行）。
+ */
+@Composable
+fun OverrideListContent(
+    navigator: Navigator,
+    onNavigateBack: (() -> Unit)? = null,
+    tabRow: (@Composable () -> Unit)? = null,
+) {
     val overrideConfigViewModel: OverrideConfigViewModel = koinInject()
     val scope = rememberCoroutineScope()
     OverrideListScreen(
-        onNavigateBack = { navigator.pop() },
+        onNavigateBack = onNavigateBack,
+        tabRow = tabRow,
         onOpenCodeEditor = { config: OverrideConfig ->
             scope.launch {
                 val content = overrideConfigViewModel.getConfigContent(config.id) ?: config.content

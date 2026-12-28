@@ -23,6 +23,7 @@ package com.github.lmfirefly.flycat.runtime.client.remote
 
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.Provider
@@ -73,13 +74,13 @@ import kotlinx.serialization.json.Json
 import timber.log.Timber
 
 /**
- * [IClashManager] implementation that steers a remote mihomo backend through its
- * RESTful API (https://wiki.metacubex.one/api/) instead of a local core.
+ * [IClashManager] 实现，通过远程 mihomo 后端的 RESTful API
+ * （https://wiki.metacubex.one/api/）而非本地内核来操控后端。
  *
- * The active backend (baseUrl + secret) is read fresh from [backendProvider] on
- * every call, so switching the active backend takes effect immediately. Blocking
- * interface methods bridge to suspend Ktor calls via [runBlocking] on the IO
- * dispatcher, mirroring how `RuntimeClashManager` wraps `RootTunController`.
+ * 每次调用都会从 [backendProvider] 重新读取活动后端（baseUrl + secret），
+ * 因此切换活动后端立即生效。阻塞式接口方法通过 IO 调度器上的 [runBlocking]
+ * 桥接到 Ktor 的 suspend 调用，方式与 `RuntimeClashManager` 包装
+ * `RootTunController` 一致。
  */
 class HttpClashManager(
     private val backendProvider: () -> RemoteBackend?,
@@ -95,7 +96,7 @@ class HttpClashManager(
 
     private fun requireBackend(): RemoteBackend = backendProvider() ?: error("No active remote controller backend")
 
-    /** Builds an absolute URL to [pathSegments] under the active backend's base URL. */
+    /** 在活动后端的 base URL 下，为 [pathSegments] 构建绝对 URL。 */
     private fun buildUrl(vararg pathSegments: String, query: Map<String, String> = emptyMap()): String {
         val backend = requireBackend()
         return URLBuilder(backend.normalizedBaseUrl).apply {
@@ -143,7 +144,7 @@ class HttpClashManager(
         }
     }
 
-    // ---- Tunnel / traffic ------------------------------------------------
+    // ---- 隧道 / 流量 ----------------------------------------------------
 
     override suspend fun queryTunnelState(): TunnelState = withContext(Dispatchers.IO) {
         val raw = request(HttpMethod.Get, "configs").bodyAsText()
@@ -177,8 +178,8 @@ class HttpClashManager(
     }
 
     /**
-     * Reads the FIRST line of the streaming `/traffic` endpoint (one JSON line per second) and
-     * closes the stream. `up`/`down` are realtime bytes/second; `upTotal`/`downTotal` cumulative.
+     * 读取流式 `/traffic` 端点的第一行（每秒一行 JSON）并关闭流。
+     * `up`/`down` 是实时字节/秒；`upTotal`/`downTotal` 是累计值。
      */
     private suspend fun readTrafficSample(): RawTraffic? = runCatching {
         val backend = requireBackend()
@@ -189,6 +190,8 @@ class HttpClashManager(
     }.getOrNull()
 
     override suspend fun queryConnections(): ConnectionSnapshot = withContext(Dispatchers.IO) { fetchConnections() }
+
+    override suspend fun drainClosedConnections(): List<ConnectionInfo> = emptyList()
 
     override suspend fun queryConnectionsOverview(): ConnectionOverviewSnapshot = withContext(Dispatchers.IO) {
         val snapshot = fetchConnections()
@@ -234,7 +237,7 @@ class HttpClashManager(
         return json.decodeFromString<ConnectionSnapshot>(raw)
     }
 
-    // ---- Local-profile-only (irrelevant in pure-remote mode) -------------
+    // ---- 仅本地 profile 相关（纯远程模式下无关） -------------------------
 
     override suspend fun queryProfileProxyGroups(excludeNotSelectable: Boolean): List<ProxyGroup> = emptyList()
 
@@ -242,7 +245,7 @@ class HttpClashManager(
 
     override suspend fun queryActiveProfileTunRouteExcludeAddress(): List<String> = emptyList()
 
-    // ---- Proxy groups ----------------------------------------------------
+    // ---- 代理组 ----------------------------------------------------------
 
     override suspend fun queryAllProxyGroups(excludeNotSelectable: Boolean): List<ProxyGroup> = withContext(Dispatchers.IO) {
         val nodes = fetchProxies()
@@ -255,7 +258,7 @@ class HttpClashManager(
         orderGroups(fetchGroups(), nodes).filter { !excludeNotSelectable || it.type in Proxy.Type.manuallySelectable }.map { it.name }
     }
 
-    /** Stable group order: index in GLOBAL.all (config order); groups absent from it sort last by name. */
+    /** 稳定的组顺序：按在 GLOBAL.all 中的下标（配置顺序）排序；不在其中的组按名称排在最后。 */
     private fun orderGroups(groups: List<RawProxy>, nodes: Map<String, RawProxy>): List<RawProxy> {
         val canonical = nodes["GLOBAL"]?.all ?: emptyList()
         val indexOf = canonical.withIndex().associate { (i, name) -> name to i }
@@ -286,7 +289,7 @@ class HttpClashManager(
         return json.decodeFromString<RawGroupResponse>(raw).proxies
     }
 
-    // ---- Selection / connections mutation --------------------------------
+    // ---- 选择 / 连接变更 ------------------------------------------------
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun patchSelector(group: String, name: String): Boolean = withContext(Dispatchers.IO) {
@@ -334,10 +337,10 @@ class HttpClashManager(
         }
     }
 
-    // ---- Health checks ---------------------------------------------------
+    // ---- 健康检查 -------------------------------------------------------
 
     override suspend fun healthCheck(group: String) {
-        // Triggers a group delay test on the backend; the result body is ignored.
+        // 在后端触发组延迟测试；结果响应体被忽略。
         val _ = runCatching {
             request(
                 HttpMethod.Get,
@@ -367,7 +370,7 @@ class HttpClashManager(
         -1
     }
 
-    // ---- Providers -------------------------------------------------------
+    // ---- Provider 管理 ----------------------------------------------------
 
     override suspend fun queryProviders(): ProviderList = withContext(Dispatchers.IO) {
         val proxies = fetchProviderCategory("proxies")
@@ -404,14 +407,14 @@ class HttpClashManager(
         val _ = runCatching { request(HttpMethod.Put, "providers", category, name) }
     }
 
-    // ---- Lifecycle -------------------------------------------------------
+    // ---- 生命周期 -------------------------------------------------------
 
     override suspend fun requestStop() {
         logJob?.cancel()
         logJob = null
     }
 
-    /** Cancels all internal coroutines and closes the HTTP client. */
+    /** 取消所有内部协程并关闭 HTTP 客户端。 */
     fun destroy() {
         logJob?.cancel()
         logJob = null
@@ -454,7 +457,7 @@ class HttpClashManager(
         }
     }
 
-    // ---- Adapters --------------------------------------------------------
+    // ---- 适配器 --------------------------------------------------------
 
     private fun RawProxy.toProxy(): Proxy = Proxy(
         name = name,
@@ -496,7 +499,7 @@ class HttpClashManager(
         )
     }
 
-    // ---- DTOs ------------------------------------------------------------
+    // ---- 数据传输对象（DTO） ---------------------------------------------
 
     @Serializable
     private data class RawProxiesResponse(val proxies: Map<String, RawProxy> = emptyMap())
@@ -572,8 +575,9 @@ class HttpClashManager(
         val subscriptionInfo: RawSubscriptionInfo? = null,
         val proxies: List<String> = emptyList(),
         val format: String = "",
+        val ruleCount: Int = 0,
     ) {
-        val count: Int get() = proxies.size
+        val count: Int get() = maxOf(proxies.size, ruleCount)
     }
 
     @Serializable

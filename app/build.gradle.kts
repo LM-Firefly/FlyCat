@@ -65,6 +65,16 @@ val lineAbis = if (mmkvLine64) mmkv64Abis else setOf("armeabi-v7a", "x86")
 val lineSplitAbis = packagingAbiList.filter { it in lineAbis }
 val lineNativeAbis = appAbiList.filter { it in lineAbis }
 val projectApplicationId = providers.gradleProperty("project.applicationId").orElse(providers.gradleProperty("project.namespace.base")).get()
+// 内置内核恒为 mihomo：PIE shell（libmihomo.so）+ 统一内核适配器（libmihomocore.so）。
+// 其余运行时（concord/clash-rs/meow-rs）经内核商店下载，同名产物、同一 shell 加载。
+// 原生库产物自检清单：shell、compat 与内核库必须同时存在；liboverride.so/libmmkv.so 由既有打包链路提供。
+val requiredNativePatternList = buildList {
+    add("libmihomo.so")
+    add("libcompat.so")
+    add("libmihomocore.so")
+    add("liboverride.so")
+    add("libmmkv.so")
+}
 val updateRepository = providers.gradleProperty("update.repository").orNull
     ?.trim()?.ifEmpty { null } ?: "LM-Firefly/FlyCat"
 val updateSource = providers.gradleProperty("update.source").orNull
@@ -85,12 +95,12 @@ val updateUiBuildId = providers.gradleProperty("update.uiBuildId").orNull
 val updateMirrorTemplates = providers.gradleProperty("update.mirrorTemplates").orNull
     ?.trim()?.ifEmpty { null } ?: ""
 
-// CI-injected build metadata used only for versionName composition.
+// 仅用于 versionName 拼装的 CI 注入构建元数据。
 val baseVersionName = providers.gradleProperty("project.version.name").get()
 val ciBuildHash = providers.gradleProperty("build.hash").orNull
     ?.trim()?.takeIf { it.isNotEmpty() }?.take(8)
-// Branch segment normalization (must stay in sync with reusable-prepare-publish.yml):
-// lowercase, every non-[a-z0-9] run collapses to a single '-', leading/trailing '-' trimmed.
+// 分支段规范化（必须与 reusable-prepare-publish.yml 保持同步）：
+// 转小写，连续的非 [a-z0-9] 字符折叠为单个 '-'，修剪首尾 '-'。
 val ciBuildBranch = providers.gradleProperty("build.branch").orNull
     ?.lowercase()
     ?.replace(Regex("[^a-z0-9]+"), "-")
@@ -107,7 +117,7 @@ val apkOutputPrefix = providers.gradleProperty("apk.output.prefix").orNull
 val apkChannelSegment = providers.gradleProperty("apk.output.channel").orNull
     ?.trim()?.takeIf { it.isNotEmpty() }
 
-// Mihomo kernel version resolution (configuration-cache compatible).
+// Mihomo 内核版本解析（与 configuration-cache 兼容）。
 data class MihomoBuildInfo(
     val branch: String,
     val commit: String,
@@ -116,8 +126,8 @@ data class MihomoBuildInfo(
 )
 
 fun resolveMihomoBuildInfo(rootDir: File): MihomoBuildInfo {
-    // Path 1: core-version.properties stamp (written by native-build.main.kts --go).
-    // If the stamp has a valid commit, use its pre-computed values directly — no git or kernel.properties lookup needed.
+    // 路径 1：core-version.properties 时间戳（由 native-build.main.kts --go 写入）。
+    // 若时间戳中含有效 commit，直接使用其预计算值——无需查 git 或 kernel.properties。
     val stampFile = buildList {
         add(rootDir.resolve("build/generated/core-version.properties"))
         val jniRoot = rootDir.resolve("jniLibs")
@@ -139,7 +149,7 @@ fun resolveMihomoBuildInfo(rootDir: File): MihomoBuildInfo {
             gitVersionArg = p.getProperty("core.gitVersion", ""),
         )
     }
-    // Path 2: Fallback — compute from live git checkout + kernel.properties.
+    // 路径 2：回退——从实时 git 检出 + kernel.properties 计算。
     val props = Properties()
     val kernelFile = rootDir.resolve("kernel.properties")
     if (kernelFile.isFile) kernelFile.inputStream().use { props.load(it) }
@@ -181,7 +191,7 @@ android {
         buildConfigField("String", "UPDATE_SOURCE", updateSource.asBuildConfigString())
         buildConfigField("String", "UI_BUILD_ID", updateUiBuildId.asBuildConfigString())
         buildConfigField("String", "UPDATE_MIRROR_TEMPLATES", updateMirrorTemplates.asBuildConfigString())
-        // Mihomo core identity from kernel.properties / lib/mihomo checkout / core-version.stamp.
+        // 从 kernel.properties / lib/mihomo 检出 / core-version.stamp 获取 Mihomo 内核身份。
         buildConfigField("String", "KERNEL_GIT_VERSION", "\"${escapeBuildConfigString(mihomoBuildInfo.gitVersionArg)}\"")
         buildConfigField("String", "CORE_BRANCH", "\"${escapeBuildConfigString(mihomoBuildInfo.branch)}\"")
         buildConfigField("String", "CORE_COMMIT", "\"${escapeBuildConfigString(mihomoBuildInfo.commit)}\"")
@@ -299,7 +309,7 @@ android {
 
     packaging {
         jniLibs {
-            // libjavet excluded from normal builds; WithExtension builds include it.
+            // libjavet 在普通构建中排除；WithExtension 构建包含它。
             if (!withExtension) { excludes += listOf("lib/**/libjavet*.so") }
             useLegacyPackaging = true
         }
@@ -369,7 +379,7 @@ android {
                     }.toSet(),
                 )
                 universalAbis.set(appAbiList)
-                requiredNativePatterns.set(listOf("libmihomo.so", "liboverride.so", "libmmkv.so"))
+                requiredNativePatterns.set(requiredNativePatternList)
                 applicationId.set(projectApplicationId)
                 versionCode.set(appVersionCode.toString())
                 versionName.set(appVersionName)

@@ -189,13 +189,6 @@ jobs:
       ui_build_id: ${{ needs.compute-build-id.outputs.ui_build_id }}
     secrets: inherit
 
-  build-libjavet:
-    name: Build libjavet.so.xz
-    uses: ./.github/workflows/reusable-build-libjavet.yml
-    with:
-      artifact_name: libjavet
-    secrets: inherit
-
   build-apk-smart-app:
     name: APK (Smart)
     needs:
@@ -233,6 +226,13 @@ jobs:
       build_hash: ${{ github.sha }}
       build_branch: ${{ github.ref_name }}
       ui_build_id: ${{ needs.compute-build-id.outputs.ui_build_id }}
+    secrets: inherit
+
+  build-libjavet:
+    name: Build libjavet.so.xz
+    uses: ./.github/workflows/reusable-build-libjavet.yml
+    with:
+      artifact_name: libjavet
     secrets: inherit
 
   prepare-publish-pre-app:
@@ -348,7 +348,7 @@ jobs:
           name: libjavet
           path: libjavet
       - name: Publish libjavet release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: libjavet
           name: libjavet

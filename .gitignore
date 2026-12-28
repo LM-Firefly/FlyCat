@@ -103,6 +103,7 @@ Thumbs.db
 /docs/override-merge-plan/
 /google-services.json
 /lib/mihomo/mihomo/
+/lib/concord/concord/
 /output_apk/
 /rule.md
 /scripts/rewrite-git-email.sh
@@ -118,3 +119,4 @@ Thumbs.db
 __pycache__/
 *.pyc
 /.vscode
+/.dsh-switchman

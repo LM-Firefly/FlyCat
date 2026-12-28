@@ -89,6 +89,7 @@ class StatusProvider : ContentProvider() {
             MMKV.initialize(app)
             MMKV.disableProcessModeChecker()
             clearTunStarting()
+            clearStaleStarting()
             syncCachedRuntimeState()
             RuntimeServiceContractRegistry.register(
                 RegisteredContracts(
@@ -187,8 +188,14 @@ class StatusProvider : ContentProvider() {
                 return
             }
 
-            // Root-daemon modes (Tun, Ebpf) are not tracked via Android service classes, so the service-alive check below would incorrectly reset them to Idle.
-            if (persistedMode == RunMode.Tun || persistedMode == RunMode.Ebpf || persistedPhase == RuntimePhase.Starting) {
+            // Root-daemon 模式（Tun、Ebpf）不通过 Android service 类跟踪，因此下面的 service-alive 检查会错误地将它们重置为 Idle。
+            if (persistedMode == RunMode.Tun || persistedMode == RunMode.Ebpf) {
+                updateInMemoryRuntimeState(persistedMode, persistedPhase)
+                return
+            }
+
+            // Starting 是瞬态且进程所有的：仅在宽限窗口内信任它。
+            if (persistedPhase == RuntimePhase.Starting && isStartingWithinGrace()) {
                 updateInMemoryRuntimeState(persistedMode, persistedPhase)
                 return
             }
@@ -227,6 +234,15 @@ class StatusProvider : ContentProvider() {
 
         fun clearTunStarting() {
             serviceCache().removeValueForKey(KEY_TUN_STARTING)
+        }
+
+        /** ContentProvider onCreate 每个进程运行一次：持久化的非 root Starting 属于已死进程。 */
+        private fun clearStaleStarting() {
+            val (persistedMode, persistedPhase) = readPersistedRuntimeState()
+            if (persistedPhase == RuntimePhase.Starting && persistedMode != RunMode.Tun && persistedMode != RunMode.Ebpf) {
+                persistRuntimeState(mode = null, phase = RuntimePhase.Idle)
+                updateInMemoryRuntimeState(mode = null, phase = RuntimePhase.Idle)
+            }
         }
 
         fun markRuntimeRequestSource(source: String) {

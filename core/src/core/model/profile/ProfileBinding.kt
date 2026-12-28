@@ -21,6 +21,9 @@
 
 package com.github.lmfirefly.flycat.core.model.profile
 
+import com.github.lmfirefly.flycat.core.model.override.BuiltInOverrideCatalog
+import com.github.lmfirefly.flycat.core.model.override.OverrideInternalConstants
+import com.github.lmfirefly.flycat.core.model.override.OverrideMetadata
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -34,6 +37,21 @@ data class ProfileBinding(
         fun withOverrides(profileId: String, overrideIds: List<String>): ProfileBinding = ProfileBinding(profileId = profileId, overrideIds = overrideIds)
 
         fun withOverride(profileId: String, overrideId: String): ProfileBinding = ProfileBinding(profileId = profileId, overrideIds = listOf(overrideId))
+
+        /**
+         * 可执行的 Id：已启用行减去旧版 `preset-*` 预设、`__runtime__`
+         * 内部配置与已下架的内置项。编译流水线与数据层解析器共用，
+         * 使两边对生效链始终一致。
+         */
+        fun executableIds(overrideIds: List<String>): List<String> =
+            overrideIds.asSequence()
+                .filterNot { id ->
+                    OverrideMetadata.isLegacyPresetId(id) ||
+                        OverrideInternalConstants.isInternalRuntimeConfig(id) ||
+                        BuiltInOverrideCatalog.isRetired(id)
+                }
+                .distinct()
+                .toList()
     }
 
     fun addOverride(overrideId: String, index: Int? = null): ProfileBinding {

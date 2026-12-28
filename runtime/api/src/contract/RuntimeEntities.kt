@@ -40,7 +40,7 @@ fun RuntimeTargetMode.toRunMode(): RunMode = when (this) {
 fun RunMode.toRuntimeTargetMode(): RuntimeTargetMode = when (this) {
     RunMode.VpnService -> RuntimeTargetMode.Tun
     RunMode.Tun -> RuntimeTargetMode.RootTun
-    RunMode.Ebpf -> RuntimeTargetMode.RootTun // eBPF shares root daemon path
+    RunMode.Ebpf -> RuntimeTargetMode.RootTun // eBPF 复用 root daemon 路径
 }
 
 @Serializable
@@ -86,6 +86,8 @@ data class RuntimeSnapshot(
     val lastError: String? = null,
     val startedAt: Long? = null,
     val effectiveFingerprint: String? = null,
+    /** 运行中的配置是否以逐字节原样启动（disable-all-override）。 */
+    val passthrough: Boolean = false,
     val generation: Long = 0L,
     val running: Boolean = phase.running,
 ) {

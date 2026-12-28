@@ -22,8 +22,15 @@
 package com.github.lmfirefly.flycat.feature.profiles.presentation.screen
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -31,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.LayoutDirection
 import com.github.lmfirefly.flycat.core.model.profile.Profile
 import com.github.lmfirefly.flycat.feature.profiles.presentation.viewmodel.ProfilesViewModel
 import com.github.lmfirefly.flycat.locale.FlyTxt
@@ -59,6 +67,7 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 @Composable
 internal fun ProfilesPageHost(
     mainInnerPadding: PaddingValues,
+    tabRow: (@Composable () -> Unit)? = null,
     profiles: List<Profile>,
     state: ProfilesDialogState,
     profilesViewModel: ProfilesViewModel,
@@ -69,6 +78,7 @@ internal fun ProfilesPageHost(
 
     ProfilesPageContent(
         mainInnerPadding = mainInnerPadding,
+        tabRow = tabRow,
         profiles = profiles,
         isDownloading = state.isDownloading,
         onUpdateAll = onUpdateAll,
@@ -120,6 +130,7 @@ internal fun ProfilesPageHost(
 @Composable
 internal fun ProfilesPageContent(
     mainInnerPadding: PaddingValues,
+    tabRow: (@Composable () -> Unit)? = null,
     profiles: List<Profile>,
     isDownloading: Boolean,
     onUpdateAll: (() -> Unit)? = null,
@@ -159,25 +170,61 @@ internal fun ProfilesPageContent(
             )
         },
     ) { innerPadding ->
-        if (profiles.isEmpty()) {
-            CenteredText(
-                firstLine = FlyTxt.ProfilesPage.Empty.NoProfiles,
-                secondLine = FlyTxt.ProfilesPage.Empty.Hint,
-            )
+        if (tabRow == null) {
+            if (profiles.isEmpty()) {
+                CenteredText(
+                    firstLine = FlyTxt.ProfilesPage.Empty.NoProfiles,
+                    secondLine = FlyTxt.ProfilesPage.Empty.Hint,
+                )
+            } else {
+                ProfilesList(
+                    profiles = profiles,
+                    mainInnerPadding = mainInnerPadding,
+                    innerPadding = innerPadding,
+                    scrollBehavior = scrollBehavior,
+                    isDownloading = isDownloading,
+                    onReorderProfiles = onReorderProfiles,
+                    onShareProfile = onShareProfile,
+                    onUpdateProfile = onUpdateProfile,
+                    onDeleteProfile = onDeleteProfile,
+                    onEditProfile = onEditProfile,
+                    onToggleProfile = onToggleProfile,
+                )
+            }
         } else {
-            ProfilesList(
-                profiles = profiles,
-                mainInnerPadding = mainInnerPadding,
-                innerPadding = innerPadding,
-                scrollBehavior = scrollBehavior,
-                isDownloading = isDownloading,
-                onReorderProfiles = onReorderProfiles,
-                onShareProfile = onShareProfile,
-                onUpdateProfile = onUpdateProfile,
-                onDeleteProfile = onDeleteProfile,
-                onEditProfile = onEditProfile,
-                onToggleProfile = onToggleProfile,
-            )
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = innerPadding.calculateTopPadding(), start = UiDp.dp16, end = UiDp.dp16),
+                ) { tabRow() }
+                val listPadding = PaddingValues(
+                    top = UiDp.dp8,
+                    bottom = innerPadding.calculateBottomPadding(),
+                    start = innerPadding.calculateStartPadding(LayoutDirection.Ltr),
+                    end = innerPadding.calculateEndPadding(LayoutDirection.Ltr),
+                )
+                if (profiles.isEmpty()) {
+                    CenteredText(
+                        firstLine = FlyTxt.ProfilesPage.Empty.NoProfiles,
+                        secondLine = FlyTxt.ProfilesPage.Empty.Hint,
+                    )
+                } else {
+                    ProfilesList(
+                        profiles = profiles,
+                        mainInnerPadding = mainInnerPadding,
+                        innerPadding = listPadding,
+                        scrollBehavior = scrollBehavior,
+                        isDownloading = isDownloading,
+                        onReorderProfiles = onReorderProfiles,
+                        onShareProfile = onShareProfile,
+                        onUpdateProfile = onUpdateProfile,
+                        onDeleteProfile = onDeleteProfile,
+                        onEditProfile = onEditProfile,
+                        onToggleProfile = onToggleProfile,
+                    )
+                }
+            }
         }
     }
 }

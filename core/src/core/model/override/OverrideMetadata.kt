@@ -41,6 +41,10 @@ data class OverrideMetadata(
 
         fun generateId(): String = "$ID_PREFIX${System.currentTimeMillis()}-${(1000..9999).random()}"
 
+        /** [id] 是否是旧版内置预设方案的遗留物。 */
+        fun isLegacyPresetId(id: String): Boolean = id.startsWith(LEGACY_SYSTEM_PREFIX)
+
+
         fun create(
             name: String,
             description: String? = null,
@@ -102,6 +106,24 @@ data class MetadataIndex(
             binding.copy(overrideIds = binding.overrideIds.filter(predicate))
         }
     )
+
+    /**
+     * 两个元数据持有方（runtime 管道与 [com.github.lmfirefly.flycat.data.store.MetadataIndexStore]）
+     * 在持久化之前都会丢弃传统预设、已下架的内置项与缺失的用户配置，因此链中
+     * 绝不会引用到执行时会被跳过的 id。
+     */
+    fun withSanitizedBindings(against: Map<String, OverrideMetadata> = configs): MetadataIndex {
+        val sanitized = profileChains.mapValues { (_, binding) ->
+            binding.copy(
+                overrideIds = binding.overrideIds.filterNot { overrideId ->
+                    OverrideMetadata.isLegacyPresetId(overrideId) ||
+                        BuiltInOverrideCatalog.isRetired(overrideId) ||
+                        (overrideId.startsWith(OverrideMetadata.ID_PREFIX) && overrideId !in against)
+                }
+            )
+        }
+        return if (sanitized == profileChains) this else copy(profileChains = sanitized)
+    }
 
     fun sortedUserMetadata(): List<OverrideMetadata> = configs.values.sortedWith(
         compareBy<OverrideMetadata> { if (it.sortOrder > 0L) 0 else 1 }

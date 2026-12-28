@@ -52,6 +52,9 @@ enum class OverrideContentType(val extension: String) {
     @SerialName("yaml") Yaml("yaml"),
     @SerialName("js") JavaScript("js");
     companion object {
+        /** override 配置文件在磁盘上可能使用的全部文件扩展名。 */
+        val knownExtensions: Set<String> = setOf("yaml", "yml", "js")
+
         fun fromExtension(extension: String?): OverrideContentType? = when (extension?.lowercase()?.removePrefix(".")) {
             "yaml",
             "yml" -> Yaml

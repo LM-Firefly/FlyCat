@@ -79,7 +79,6 @@ import com.github.lmfirefly.flycat.feature.home.presentation.screen.HomePager
 import com.github.lmfirefly.flycat.feature.home.presentation.screen.moe.MoeHomePage
 import com.github.lmfirefly.flycat.feature.home.presentation.screen.moe.calculateHomeVisibility
 import com.github.lmfirefly.flycat.feature.home.presentation.viewmodel.HomeViewModel
-import com.github.lmfirefly.flycat.feature.profiles.presentation.screen.ProfilesPager
 import com.github.lmfirefly.flycat.feature.proxy.presentation.screen.ProxyPager
 import com.github.lmfirefly.flycat.feature.proxy.presentation.screen.ProxyShellNodeDetail
 import com.github.lmfirefly.flycat.feature.settings.presentation.screen.SettingPager
@@ -336,7 +335,7 @@ fun MainScreen(navigator: Navigator, initialPage: Int = 0, pendingDetailRoute: R
 }
 
 
-// ── MainScreen page router ──
+// ── MainScreen 页面路由 ──
 @Composable
 internal fun MainScreenBackHandler(mainPagerState: MainPagerState) {
     val isPagerBackHandlerEnabled by remember(mainPagerState) { derivedStateOf { mainPagerState.selectedPage != 0 } }
@@ -398,7 +397,7 @@ internal fun MainRootPageContent(
                 isActive = selectedPage == 1,
             )
         }
-        2 -> ProfilesPager(mainInnerPadding)
+        2 -> ConfigTabPager(mainInnerPadding = mainInnerPadding, navigator = navigator)
         3 -> SettingPager(mainInnerPadding)
     }
 }

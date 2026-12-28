@@ -40,11 +40,9 @@ import com.github.lmfirefly.flycat.runtime.service.config.AccessControlMode
 import com.github.lmfirefly.flycat.runtime.service.config.LEGACY_INCLUDE_ANDROID_USERS
 import com.github.lmfirefly.flycat.runtime.service.config.ServiceStore
 import com.github.lmfirefly.flycat.runtime.service.records.ImportedDao
-import com.github.lmfirefly.flycat.runtime.service.root.EbpfOverride
 import com.github.lmfirefly.flycat.runtime.service.root.RootPackageShell
 import com.github.lmfirefly.flycat.runtime.service.root.RootTunConfigFactory
 import com.github.lmfirefly.flycat.runtime.service.session.GlobalUaOverride
-import com.github.lmfirefly.flycat.runtime.service.session.transport.TunOverride
 import com.github.lmfirefly.flycat.runtime.service.util.directoryLastModified
 import java.io.File
 import java.security.MessageDigest
@@ -63,12 +61,13 @@ class SessionRuntimeSpecFactory(
         val profileDir = context.importedDir.resolve(profile.uuid.toString())
         val disableAllUserOverrides = store.disableAllOverride
         val runMode = RunMode.VpnService
-        val userOverrides = if (disableAllUserOverrides) {
+        // Passthrough：空链、逐字保留源——GlobalUa 也跳过（S2.4）。
+        val overrideSpecs = if (disableAllUserOverrides) {
             emptyList()
         } else {
-            compiledConfigPipeline.resolveOverrideSpecs(profile.uuid.toString())
+            compiledConfigPipeline.resolveOverrideSpecs(profile.uuid.toString()) +
+                GlobalUaOverride.materialize(profileDir)
         }
-        val overrideSpecs = userOverrides + GlobalUaOverride.materialize(profileDir)
         val ageSecretKey = normalizeAgeSecretKey(profile.ageSecretKey)
         return RuntimeSpec(
             owner = RuntimeOwner.LocalTun,
@@ -79,7 +78,7 @@ class SessionRuntimeSpecFactory(
             ageSecretKey = ageSecretKey,
             overrideSpecs = overrideSpecs,
             runMode = runMode,
-            skipRuntimePatches = disableAllUserOverrides,
+            passthrough = disableAllUserOverrides,
             effectiveFingerprint = buildEffectiveFingerprint(profile.uuid.toString(), overrideSpecs, ageSecretKey, disableAllUserOverrides),
             profileFingerprint = buildProfileFingerprint(profile.uuid.toString()),
         )
@@ -90,18 +89,15 @@ class SessionRuntimeSpecFactory(
         val profile = ImportedDao.queryByUUID(rootResult.profileUuid) ?: error("Root tun profile metadata not found: ${rootResult.profileUuid}")
         val profileDir = context.importedDir.resolve(rootResult.profileUuid.toString())
         val disableAllUserOverrides = store.disableAllOverride
-        val skipModePatches = disableAllUserOverrides
-        val userOverrides = if (disableAllUserOverrides) {
+        // Root Tun 几何参数现由 `--managed-tun` argv 携带；模式注入 override
+        // 对象已随 YumeBox 移植移除。链只携带用户 override 加上
+        // GlobalUa 管道的追加。
+        val overrideSpecs = if (disableAllUserOverrides) {
             emptyList()
         } else {
-            compiledConfigPipeline.resolveOverrideSpecs(rootResult.profileUuid.toString())
+            compiledConfigPipeline.resolveOverrideSpecs(rootResult.profileUuid.toString()) +
+                GlobalUaOverride.materialize(profileDir)
         }
-        val modeOverrides = if (!skipModePatches) {
-            userOverrides + TunOverride.materialize(rootResult.config, profileDir)
-        } else {
-            userOverrides
-        }
-        val overrideSpecs = modeOverrides + GlobalUaOverride.materialize(profileDir)
         val ageSecretKey = normalizeAgeSecretKey(profile.ageSecretKey)
         return RuntimeSpec(
             owner = RuntimeOwner.RootTun,
@@ -112,7 +108,7 @@ class SessionRuntimeSpecFactory(
             ageSecretKey = ageSecretKey,
             overrideSpecs = overrideSpecs,
             runMode = RunMode.Tun,
-            skipRuntimePatches = skipModePatches,
+            passthrough = disableAllUserOverrides,
             rootTunConfig = rootResult.config,
             staticPlanFingerprint = rootResult.staticPlan.fingerprint,
             transportFingerprint = rootResult.dynamicOverrides.transportFingerprint,
@@ -120,37 +116,23 @@ class SessionRuntimeSpecFactory(
                 rootResult.profileUuid.toString(),
                 overrideSpecs,
                 ageSecretKey,
-                skipModePatches,
+                disableAllUserOverrides,
             ),
             profileFingerprint = rootResult.dynamicOverrides.profileFingerprint,
         )
     }
 
-    /** Creates a spec for eBPF mode. Uses the active profile with eBPF override (tun disabled, mixed-port 7890). */
+    /** 为 eBPF 模式创建 spec。配置文件（加上内置的 `ebpf_listener` override）必须提供监听器。 */
     fun createEbpfSpec(log: (String) -> Unit = {}): RuntimeSpec {
         val rootResult = RootTunConfigFactory(context).create(log)
         val profile = ImportedDao.queryByUUID(rootResult.profileUuid) ?: error("eBPF profile metadata not found: ${rootResult.profileUuid}")
-        val profileDir = context.importedDir.resolve(rootResult.profileUuid.toString())
         val disableAllUserOverrides = store.disableAllOverride
-        val userOverrides = if (disableAllUserOverrides) {
+        val overrideSpecs = if (disableAllUserOverrides) {
             emptyList()
         } else {
             compiledConfigPipeline.resolveOverrideSpecs(rootResult.profileUuid.toString())
         }
-        // eBPF模式：始终注入本地 cgroup listener；可选 CN bypass 覆写
-        val uidPolicy = resolveEbpfUidPolicy()
-        val ebpfOverride = EbpfOverride.materialize(
-            EbpfOverride.Config(
-                bypassCn = store.ebpfBypassCn,
-                includeUid = if (uidPolicy.mode == 1) uidPolicy.uids else emptyList(),
-                excludeUid = if (uidPolicy.mode == 2) uidPolicy.uids else emptyList(),
-            ),
-            profileDir,
-            log,
-        )
-        val modeOverrides = userOverrides + ebpfOverride
-        // eBPF keeps the profile authoritative — skip GlobalUaOverride.
-        val overrideSpecs = modeOverrides
+        // eBPF 保持配置文件权威——不追加 GlobalUa。
         val ageSecretKey = normalizeAgeSecretKey(profile.ageSecretKey)
         return RuntimeSpec(
             owner = RuntimeOwner.RootTun,
@@ -161,35 +143,19 @@ class SessionRuntimeSpecFactory(
             ageSecretKey = ageSecretKey,
             overrideSpecs = overrideSpecs,
             runMode = RunMode.Ebpf,
-            skipRuntimePatches = false, // eBPF keeps DNS/path injection
-            rootTunConfig = rootResult.config, // eBPF reuses the profile config; transport applies EbpfOverride on top
+            passthrough = disableAllUserOverrides,
+            rootTunConfig = rootResult.config,
             staticPlanFingerprint = rootResult.staticPlan.fingerprint,
             transportFingerprint = rootResult.dynamicOverrides.transportFingerprint,
             effectiveFingerprint = buildEffectiveFingerprint(
                 rootResult.profileUuid.toString(),
                 overrideSpecs,
                 ageSecretKey,
-                skipRuntimePatches = false,
+                disableAllUserOverrides,
             ),
             profileFingerprint = rootResult.dynamicOverrides.profileFingerprint,
         )
     }
-
-    /** Native eBPF policy uses the same package-to-UID resolution as Root Tun. */
-    fun resolveEbpfUidPolicy(): EbpfUidPolicy {
-        val access = resolveTunAccessControl()
-        return when (store.accessControlMode) {
-            AccessControlMode.AcceptAll -> EbpfUidPolicy(mode = 0, uids = emptyList())
-            AccessControlMode.AcceptSelected -> EbpfUidPolicy(mode = 1, uids = access.includeUid)
-            AccessControlMode.RejectSelected -> EbpfUidPolicy(mode = 2, uids = access.excludeUid)
-            AccessControlMode.RejectAll -> EbpfUidPolicy(mode = 1, uids = listOf(context.applicationInfo.uid))
-        }
-    }
-
-    data class EbpfUidPolicy(
-        val mode: Int,
-        val uids: List<Int>,
-    )
 
     private fun buildTunConfig(): TunConfig {
         val access = resolveTunAccessControl()
@@ -247,8 +213,8 @@ class SessionRuntimeSpecFactory(
     }
 
     /**
-     * Empty list means "all Android users": TunOverride omits include-android-user and sing-tun does not install per-user ExcludeUID ranges.
-     * The old hard-coded default [0, 10] only kept owner + work-profile traffic and silently dropped every other multi-user profile.
+     * 空列表表示「所有 Android 用户」：managed-tun argv 省略 include-android-user，sing-tun 不会为每个用户安装 ExcludeUID 范围。
+     * 旧的硬编码默认值 [0, 10] 只保留机主 + 工作资料的流量，并静默丢弃所有其他多用户配置。
      */
     private fun resolveIncludeAndroidUsers(): List<Int> {
         val users = store.rootTunIncludeAndroidUser
@@ -306,14 +272,15 @@ class SessionRuntimeSpecFactory(
         profileUuid: String,
         overrideSpecs: List<OverrideSpec>,
         ageSecretKey: String?,
-        skipRuntimePatches: Boolean,
+        passthrough: Boolean,
     ): String {
         val profileDir = context.importedDir.resolve(profileUuid)
         val metadataFile = context.filesDir.resolve("overrides/metadata.yaml")
         return sha256 {
             update(profileUuid.toByteArray())
             updateAgeSecretKeyDigest(ageSecretKey)
-            update("skip-runtime-patches:$skipRuntimePatches".toByteArray())
+            // 标签保留自已废弃的 runtime-patch 标志，以保持现有指纹稳定。
+            update("skip-runtime-patches:$passthrough".toByteArray())
             updateFile(profileDir.resolve("config.yaml"))
             updateFile(metadataFile)
             overrideSpecs.forEach { overrideSpec ->
@@ -340,7 +307,7 @@ class SessionRuntimeSpecFactory(
             update("missing:${file.absolutePath}".toByteArray())
             return
         }
-        // Stream path + size + mtime + content hash without loading the whole file into a byte[].
+        // 流式处理路径 + 大小 + mtime + 内容哈希，而不将整个文件加载到 byte[] 中。
         update(file.absolutePath.toByteArray())
         update(file.length().toString().toByteArray())
         update(file.lastModified().toString().toByteArray())

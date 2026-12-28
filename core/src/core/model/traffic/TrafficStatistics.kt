@@ -21,31 +21,12 @@
 
 package com.github.lmfirefly.flycat.core.model.traffic
 
-import kotlinx.serialization.Serializable
 import com.github.lmfirefly.flycat.locale.FlyTxt
 
-@Serializable
-data class DailyTrafficSummary(
-    val dateMillis: Long,
-    val totalUpload: Long,
-    val totalDownload: Long,
-) {
-    val total: Long get() = totalUpload + totalDownload
-    companion object { val empty = DailyTrafficSummary(0L, 0L, 0L) }
-}
-
-@Serializable
-data class AppTrafficUsage(
-    val appKey: String,
-    val packageName: String? = null,
-    val appName: String,
-    val totalUpload: Long = 0L,
-    val totalDownload: Long = 0L,
-    val lastActiveAt: Long = 0L,
-) {
-    val totalBytes: Long get() = totalUpload + totalDownload
-}
-
+/**
+ * 采集器交给台账的一条增量记录：应用 + 线路 + 域名 + 直连标记。
+ * 具体维度归并（可注册域名、展示名）在落库前完成。
+ */
 data class AppTrafficDeltaRecord(
     val appKey: String,
     val packageName: String? = null,
@@ -54,6 +35,9 @@ data class AppTrafficDeltaRecord(
     val downloadDelta: Long,
     val routeKey: String? = null,
     val routeLabel: String? = null,
+    val domain: String? = null,
+    val host: String? = null,
+    val direct: Boolean = false,
 )
 
 object TrafficStatisticsBuckets {
@@ -64,49 +48,3 @@ object TrafficStatisticsBuckets {
     const val UNATTRIBUTED_ROUTE_KEY = "route:unattributed"
     val UNATTRIBUTED_ROUTE_NAME get() = FlyTxt.TrafficStatistics.Buckets.UnattributedRouteName
 }
-
-@Serializable
-data class AppRouteTrafficUsage(
-    val appKey: String,
-    val routeKey: String,
-    val routeLabel: String,
-    val totalUpload: Long = 0L,
-    val totalDownload: Long = 0L,
-    val lastActiveAt: Long = 0L,
-) {
-    val totalBytes: Long get() = totalUpload + totalDownload
-}
-
-@Serializable
-data class DailyAppTrafficSummary(val dateMillis: Long, val appUsages: Map<String, AppTrafficUsage> = emptyMap()) {
-    val totalUpload: Long get() = appUsages.values.sumOf(AppTrafficUsage::totalUpload)
-    val totalDownload: Long get() = appUsages.values.sumOf(AppTrafficUsage::totalDownload)
-    val total: Long get() = totalUpload + totalDownload
-}
-
-@Serializable
-data class ConnectionTrafficBaseline(
-    val id: String,
-    val upload: Long,
-    val download: Long,
-    val appKey: String,
-    val packageName: String? = null,
-    val appName: String,
-)
-
-enum class StatisticsTimeRange(val days: Int) {
-    TODAY(1),
-    WEEK(14),
-}
-
-data class TimeSlotTraffic(
-    val slotIndex: Int,
-    val totalUpload: Long,
-    val totalDownload: Long,
-)
-
-data class DailyTraffic(
-    val dateMillis: Long,
-    val totalUpload: Long,
-    val totalDownload: Long,
-)

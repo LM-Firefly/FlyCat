@@ -42,7 +42,7 @@ internal val ZhHansFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         Filter = "等级筛选",
     ),
     Mihomo = FlyStrings_Log_Mihomo(
-        Title = "mihomo 日志",
+        Title = "core 日志",
         SearchHint = "搜索日志",
         Export = "导出",
         Copied = "已复制日志",
@@ -56,7 +56,7 @@ internal val ZhHansFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         NoResults = "没有匹配的日志",
     ),
     Hub = FlyStrings_Log_Hub(
-        MihomoTitle = "mihomo 日志",
+        MihomoTitle = "core 日志",
         MihomoSummary = "实时内核日志预览",
         AppTitle = "App 日志",
         AppSummary = "运行日志与崩溃日志",
@@ -110,7 +110,7 @@ internal val ZhFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         Filter = "等級篩選",
     ),
     Mihomo = FlyStrings_Log_Mihomo(
-        Title = "mihomo 日誌",
+        Title = "core 日誌",
         SearchHint = "搜尋日誌",
         Export = "匯出",
         Copied = "已複製日誌",
@@ -124,7 +124,7 @@ internal val ZhFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         NoResults = "沒有符合的日誌",
     ),
     Hub = FlyStrings_Log_Hub(
-        MihomoTitle = "mihomo 日誌",
+        MihomoTitle = "core 日誌",
         MihomoSummary = "即時核心日誌預覽",
         AppTitle = "App 日誌",
         AppSummary = "執行日誌與崩潰日誌",
@@ -178,7 +178,7 @@ internal val EnFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         Filter = "Level filter",
     ),
     Mihomo = FlyStrings_Log_Mihomo(
-        Title = "mihomo Logs",
+        Title = "core Logs",
         SearchHint = "Search logs",
         Export = "Export",
         Copied = "Log copied",
@@ -192,7 +192,7 @@ internal val EnFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         NoResults = "No matching logs",
     ),
     Hub = FlyStrings_Log_Hub(
-        MihomoTitle = "mihomo Logs",
+        MihomoTitle = "core Logs",
         MihomoSummary = "Live kernel log preview",
         AppTitle = "App Logs",
         AppSummary = "Runtime and crash logs",
@@ -246,7 +246,7 @@ internal val JaFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         Filter = "レベル絞り込み",
     ),
     Mihomo = FlyStrings_Log_Mihomo(
-        Title = "mihomo ログ",
+        Title = "core ログ",
         SearchHint = "ログを検索",
         Export = "書き出し",
         Copied = "ログをコピーしました",
@@ -260,7 +260,7 @@ internal val JaFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         NoResults = "一致するログがありません",
     ),
     Hub = FlyStrings_Log_Hub(
-        MihomoTitle = "mihomo ログ",
+        MihomoTitle = "core ログ",
         MihomoSummary = "コアのライブログプレビュー",
         AppTitle = "App ログ",
         AppSummary = "実行ログとクラッシュログ",
@@ -314,7 +314,7 @@ internal val RuFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         Filter = "Фильтр уровня",
     ),
     Mihomo = FlyStrings_Log_Mihomo(
-        Title = "mihomo Журналы",
+        Title = "core Журналы",
         SearchHint = "Поиск по журналам",
         Export = "Экспорт",
         Copied = "Журнал скопирован",
@@ -328,7 +328,7 @@ internal val RuFlyStrings_Log: FlyStrings_Log = FlyStrings_Log(
         NoResults = "Нет подходящих логов",
     ),
     Hub = FlyStrings_Log_Hub(
-        MihomoTitle = "mihomo Журналы",
+        MihomoTitle = "core Журналы",
         MihomoSummary = "Предпросмотр логов ядра в реальном времени",
         AppTitle = "App Журналы",
         AppSummary = "Журналы выполнения и сбоев",

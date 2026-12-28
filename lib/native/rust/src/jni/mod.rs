@@ -4,19 +4,18 @@ fn as_local_ref<'a>(env: &mut Env<'a>, raw_obj: *mut c_void) -> jni::errors::Res
     if raw.is_null() {
         return Ok(JObject::null());
     }
-    // SAFETY: raw_obj is a GlobalRef-backed jobject from Go bridge callbacks.
-    // Create a local ref for safe method dispatch in current thread and avoid
-    // taking ownership of the global handle here.
+    // SAFETY：raw_obj 是来自 Go bridge 回调的 GlobalRef 支撑的 jobject。
+    // 为当前线程创建本地引用以安全地进行方法分发，并避免在此处获取全局句柄的所有权。
     let borrowed = unsafe { JObject::from_raw(env, raw) };
     let local = env.new_local_ref(&borrowed)?;
     #[allow(clippy::forget_non_drop)]
     std::mem::forget(borrowed);
     Ok(local)
 }
-// JNI surface bound to the Kotlin `Compiler` object.
+// 绑定到 Kotlin `Compiler` 对象的 JNI 表面。
 //
-// The exported symbol names are part of the app's contract — see
-// core/src/core/bridge/Compiler.kt. Do not rename them.
+// 导出的符号名是应用契约的一部分——见 core/src/core/bridge/Compiler.kt。
+// 不要重命名它们。
 
 use age::secrecy::ExposeSecret;
 use jni::objects::{JObject, JString, JValue};
@@ -36,6 +35,7 @@ use std::thread;
 
 use crate::compiler::compile_request;
 use crate::compiler::{
+    compile_root_config_raw,
     compile_summary_and_config_json,
     compile_inspect_tun_route_exclude_address_json,
     compile_raw_request,
@@ -47,7 +47,10 @@ use crate::compiler::{
     inspect_compiled_group_names_from_raw,
     inspect_compiled_groups_from_raw,
 };
-use crate::compiler::result::{compile_error_json, encode_compile_result};
+use crate::compiler::result::{
+    compile_error_json, compile_raw_error_json, encode_compile_raw_result,
+    encode_compile_result,
+};
 use crate::model::CompileRequest;
 
 type QueryGroupNamesFn = unsafe extern "C" fn(c_int) -> *mut c_char;
@@ -93,9 +96,6 @@ type PatchSelectorFn = unsafe extern "C" fn(*const c_char, *const c_char) -> c_i
 type PatchForceSelectorFn = unsafe extern "C" fn(*const c_char, *const c_char) -> c_int;
 type FetchAndValidFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, c_int);
 type UpdateProviderFn = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char);
-type GenKeyPairFn = unsafe extern "C" fn() -> *mut c_char;
-type VerifyKeysFn = unsafe extern "C" fn(*const c_char) -> c_int;
-type ToPublicKeysFn = unsafe extern "C" fn(*const c_char) -> *mut c_char;
 type CoreInitFn = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, c_int);
 type QueryCoreVersionFn = unsafe extern "C" fn() -> *mut c_char;
 type CompleteCallback = unsafe extern "C" fn(*mut c_void, *const c_char);
@@ -167,11 +167,6 @@ struct MihomoQuerySymbols {
     patch_force_selector: PatchForceSelectorFn,
     fetch_and_valid: FetchAndValidFn,
     update_provider: UpdateProviderFn,
-    gen_x25519_key_pair: GenKeyPairFn,
-    gen_hybrid_key_pair: GenKeyPairFn,
-    verify_secret_keys: VerifyKeysFn,
-    to_public_keys: ToPublicKeysFn,
-    verify_public_keys: VerifyKeysFn,
     core_init: CoreInitFn,
     set_complete_callback: SetCompleteCallbackFn,
     set_complete_with_string_callback: SetCompleteWithStringCallbackFn,
@@ -299,11 +294,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
             let patch_force_selector_name = CString::new("patchForceSelector").map_err(|_| "invalid symbol name".to_string())?;
             let fetch_and_valid_name = CString::new("fetchAndValid").map_err(|_| "invalid symbol name".to_string())?;
             let update_provider_name = CString::new("updateProvider").map_err(|_| "invalid symbol name".to_string())?;
-            let gen_x25519_key_pair_name = CString::new("genX25519KeyPair").map_err(|_| "invalid symbol name".to_string())?;
-            let gen_hybrid_key_pair_name = CString::new("genHybridKeyPair").map_err(|_| "invalid symbol name".to_string())?;
-            let verify_secret_keys_name = CString::new("verifySecretKeys").map_err(|_| "invalid symbol name".to_string())?;
-            let to_public_keys_name = CString::new("toPublicKeys").map_err(|_| "invalid symbol name".to_string())?;
-            let verify_public_keys_name = CString::new("verifyPublicKeys").map_err(|_| "invalid symbol name".to_string())?;
             let core_init_name = CString::new("coreInit").map_err(|_| "invalid symbol name".to_string())?;
             let set_complete_callback_name = CString::new("set_complete_callback").map_err(|_| "invalid symbol name".to_string())?;
             let set_complete_with_string_callback_name = CString::new("set_complete_with_string_callback").map_err(|_| "invalid symbol name".to_string())?;
@@ -318,8 +308,8 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
             let set_mark_socket_callback_name = CString::new("set_mark_socket_callback").map_err(|_| "invalid symbol name".to_string())?;
             let set_query_socket_owner_callback_name = CString::new("set_query_socket_owner_callback").map_err(|_| "invalid symbol name".to_string())?;
 
-            // SAFETY: dlopen with RTLD_NOLOAD checks if libmihomo.so is already loaded; fallback to RTLD_NOW loads it.
-            // Handle is never closed — symbols are used for the entire process lifetime.
+            // SAFETY：dlopen 配合 RTLD_NOLOAD 检查 libmihomo.so 是否已加载；回退到 RTLD_NOW 时会加载它。
+            // 句柄永不关闭——符号在整个进程生命周期内使用。
             let mut handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW | RTLD_NOLOAD) };
             if handle.is_null() {
                 handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW) };
@@ -328,7 +318,7 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
                 return Err("open libmihomo.so failed".to_string());
             }
 
-            // SAFETY: dlsym resolves C-exported symbols. Each result is null-checked before transmute. Symbol names are valid null-terminated CStrings.
+            // SAFETY：dlsym 解析 C 导出的符号。每个结果在 transmute 前都做了空指针检查。符号名是有效的以 null 结尾的 CString。
             let names_ptr = unsafe { dlsym(handle, q_names.as_ptr()) };
             if names_ptr.is_null() {
                 return Err("resolve queryGroupNames failed".to_string());
@@ -509,26 +499,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
             if update_provider_ptr.is_null() {
                 return Err("resolve updateProvider failed".to_string());
             }
-            let gen_x25519_key_pair_ptr = unsafe { dlsym(handle, gen_x25519_key_pair_name.as_ptr()) };
-            if gen_x25519_key_pair_ptr.is_null() {
-                return Err("resolve genX25519KeyPair failed".to_string());
-            }
-            let gen_hybrid_key_pair_ptr = unsafe { dlsym(handle, gen_hybrid_key_pair_name.as_ptr()) };
-            if gen_hybrid_key_pair_ptr.is_null() {
-                return Err("resolve genHybridKeyPair failed".to_string());
-            }
-            let verify_secret_keys_ptr = unsafe { dlsym(handle, verify_secret_keys_name.as_ptr()) };
-            if verify_secret_keys_ptr.is_null() {
-                return Err("resolve verifySecretKeys failed".to_string());
-            }
-            let to_public_keys_ptr = unsafe { dlsym(handle, to_public_keys_name.as_ptr()) };
-            if to_public_keys_ptr.is_null() {
-                return Err("resolve toPublicKeys failed".to_string());
-            }
-            let verify_public_keys_ptr = unsafe { dlsym(handle, verify_public_keys_name.as_ptr()) };
-            if verify_public_keys_ptr.is_null() {
-                return Err("resolve verifyPublicKeys failed".to_string());
-            }
             let core_init_ptr = unsafe { dlsym(handle, core_init_name.as_ptr()) };
             if core_init_ptr.is_null() {
                 return Err("resolve coreInit failed".to_string());
@@ -582,10 +552,10 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
                 return Err("resolve set_query_socket_owner_callback failed".to_string());
             }
 
-            // SAFETY: All `dlsym` results above have been null-checked. `mem::transmute` casts `*mut c_void` → typed `unsafe extern "C" fn(...)` pointers.
-            // This is sound only because libmihomo.so (Go/cgo) exports these symbols with matching C ABI signatures.
-            // A signature mismatch on the Go side would cause undefined behavior.
-            // The Go function signatures are maintained in sync via the mihomo bridge header.
+            // SAFETY：上述所有 `dlsym` 结果均已做空指针检查。`mem::transmute` 将 `*mut c_void` 转换为带类型的 `unsafe extern "C" fn(...)` 指针。
+            // 这之所以是健全的，仅因为 libmihomo.so（Go/cgo）以匹配的 C ABI 签名导出这些符号。
+            // Go 侧签名不匹配会导致未定义行为。
+            // Go 函数签名通过 mihomo bridge header 保持同步。
             let query_group_names: QueryGroupNamesFn = unsafe { mem::transmute(names_ptr) };
             let query_group: QueryGroupFn = unsafe { mem::transmute(group_ptr) };
             let query_groups_batch: QueryGroupsBatchFn = unsafe { mem::transmute(groups_batch_ptr) };
@@ -631,11 +601,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
             let patch_force_selector: PatchForceSelectorFn = unsafe { mem::transmute(patch_force_selector_ptr) };
             let fetch_and_valid: FetchAndValidFn = unsafe { mem::transmute(fetch_and_valid_ptr) };
             let update_provider: UpdateProviderFn = unsafe { mem::transmute(update_provider_ptr) };
-            let gen_x25519_key_pair: GenKeyPairFn = unsafe { mem::transmute(gen_x25519_key_pair_ptr) };
-            let gen_hybrid_key_pair: GenKeyPairFn = unsafe { mem::transmute(gen_hybrid_key_pair_ptr) };
-            let verify_secret_keys: VerifyKeysFn = unsafe { mem::transmute(verify_secret_keys_ptr) };
-            let to_public_keys: ToPublicKeysFn = unsafe { mem::transmute(to_public_keys_ptr) };
-            let verify_public_keys: VerifyKeysFn = unsafe { mem::transmute(verify_public_keys_ptr) };
             let core_init: CoreInitFn = unsafe { mem::transmute(core_init_ptr) };
             let set_complete_callback: SetCompleteCallbackFn = unsafe { mem::transmute(set_complete_callback_ptr) };
             let set_complete_with_string_callback: SetCompleteWithStringCallbackFn = unsafe { mem::transmute(set_complete_with_string_callback_ptr) };
@@ -696,11 +661,6 @@ fn resolve_mihomo_query_symbols() -> Result<&'static MihomoQuerySymbols, String>
                 patch_force_selector,
                 fetch_and_valid,
                 update_provider,
-                gen_x25519_key_pair,
-                gen_hybrid_key_pair,
-                verify_secret_keys,
-                to_public_keys,
-                verify_public_keys,
                 core_init,
                 set_complete_callback,
                 set_complete_with_string_callback,
@@ -740,9 +700,9 @@ fn resolve_query_core_version() -> Result<QueryCoreVersionFn, String> {
                 return Err("resolve queryCoreVersion failed".to_string());
             }
 
-            // SAFETY: queryCoreVersion is optional — may not exist in older libmihomo builds.
-            // The null check ensures we only transmute a valid symbol pointer.
-            // Signature: `unsafe extern "C" fn() -> *mut c_char`.
+            // SAFETY：queryCoreVersion 是可选的——在较旧的 libmihomo 构建中可能不存在。
+            // 空指针检查确保只 transmute 有效的符号指针。
+            // 签名：`unsafe extern "C" fn() -> *mut c_char`。
             Ok(unsafe { mem::transmute::<*mut c_void, QueryCoreVersionFn>(ptr) })
         })
         .as_ref()
@@ -753,7 +713,7 @@ fn resolve_query_core_version() -> Result<QueryCoreVersionFn, String> {
 fn to_global_callback_ptr(env: &mut Env<'_>, callback: JObject<'_>) -> Option<*mut c_void> {
     let global = env.new_global_ref(&callback).ok()?;
     let ptr = global.as_obj().as_raw().cast::<c_void>();
-    // SAFETY: Go must call rust_release_object_callback to drop this GlobalRef.
+    // SAFETY：Go 必须调用 rust_release_object_callback 来释放这个 GlobalRef。
     std::mem::forget(global);
     Some(ptr)
 }
@@ -944,7 +904,7 @@ fn resolve_mihomo_bridge_symbols() -> Result<&'static MihomoBridgeSymbols, Strin
         .map_err(Clone::clone)
 }
 
-// SAFETY: libc strdup — allocates via malloc. Used for C string exchange with Go/mihomo which calls free() on the returned pointer. Linked from libc on Android/Linux.
+// SAFETY：libc strdup — 通过 malloc 分配。用于与 Go/mihomo 的 C 字符串交换，Go 会对返回的指针调用 free()。在 Android/Linux 上从 libc 链接。
 unsafe extern "C" {
     fn strdup(s: *const c_char) -> *mut c_char;
 }
@@ -969,7 +929,8 @@ fn callback_sender() -> Option<&'static SyncSender<CallbackDispatchMessage>> {
             .spawn(move || {
                 let _ = vm.attach_current_thread(|env| {
                     while let Ok(message) = receiver.recv() {
-                        // Each dispatch creates 2-3 local refs (callback object + JNI string). with_local_frame ensures they are freed after each message, preventing local ref table overflow (JNI default limit: 512) in long-lived threads.
+                        // 每次分发会创建 2-3 个本地引用（回调对象 + JNI 字符串）。with_local_frame 确保它们在每条消息后被释放，
+                        // 防止长生命周期线程中的本地引用表溢出（JNI 默认上限：512）。
                         let _ = env.with_local_frame::<_, _, jni::errors::Error>(16, |env| {
                             match message {
                                 CallbackDispatchMessage::DroppableStringReceived { callback, payload }
@@ -1541,30 +1502,30 @@ fn complete_deferred_local(
     Ok(())
 }
 
-/// Allocates a C string via libc `strdup`. The caller (Go/mihomo) must `free()` the result.
+/// 通过 libc `strdup` 分配 C 字符串。调用方（Go/mihomo）必须 `free()` 该结果。
 ///
-/// # Cross-allocator contract
-/// This uses libc `strdup` (→ `malloc`), which is compatible with Go's `C.free`.
-/// Go's `C.CString` also uses `malloc` under the hood, so both sides share the same allocator.
-/// Do NOT replace with Rust's `Box`/`Vec` — the Go side calls `free()` on the returned pointer.
+/// # 跨分配器契约
+/// 这里使用 libc `strdup`（→ `malloc`），与 Go 的 `C.free` 兼容。
+/// Go 的 `C.CString` 底层同样使用 `malloc`，因此双方共享同一分配器。
+/// 不要用 Rust 的 `Box`/`Vec` 替换——Go 侧会对返回的指针调用 `free()`。
 #[inline(always)]
 fn c_strdup(text: &str) -> *mut c_char {
     match CString::new(text) {
-        // SAFETY: `text` is valid UTF-8 with no interior NULs (checked by CString::new).
-        // `strdup` allocates a copy via libc malloc; Go will call `free()` to release it.
+        // SAFETY：`text` 是有效的 UTF-8 且无内部 NUL（由 CString::new 检查）。
+        // `strdup` 通过 libc malloc 分配副本；Go 将调用 `free()` 释放它。
         Ok(c) => unsafe { strdup(c.as_ptr()) },
         Err(_) => std::ptr::null_mut(),
     }
 }
 
-/// Converts a C string pointer (from Go) to an owned Rust String.
-/// Returns an empty string for null pointers. Uses lossy UTF-8 conversion.
+/// 将 C 字符串指针（来自 Go）转换为拥有所有权的 Rust String。
+/// 空指针返回空字符串。使用有损 UTF-8 转换。
 #[inline(always)]
 fn ptr_to_string(ptr: *const c_char) -> String {
     if ptr.is_null() {
         String::new()
     } else {
-        // SAFETY: `ptr` is a null-terminated C string from Go/mihomo. The pointer is valid for the duration of this call. Go guarantees the string outlives the callback.
+        // SAFETY：`ptr` 是来自 Go/mihomo 的以 null 结尾的 C 字符串。该指针在本次调用期间有效。Go 保证字符串寿命长于回调。
         unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
     }
 }
@@ -1790,7 +1751,7 @@ fn register_rust_bridge_callbacks(symbols: &MihomoQuerySymbols) {
     });
 }
 
-// Age x25519 keygen. Bound to the Kotlin `Compiler` object.
+// Age x25519 密钥生成。绑定到 Kotlin `Compiler` 对象。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativeGenAgeKey<
     'local,
@@ -1808,7 +1769,46 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
-/// Derives the age public key for a secret key, or "" when it does not parse.
+fn parse_age_identities(input: &str) -> Result<Vec<age::x25519::Identity>, String> {
+    let mut identities = Vec::new();
+    for (index, raw_line) in input.lines().enumerate() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with("AGE-SECRET-KEY-PQ-1") {
+            return Err("hybrid age secret keys are not supported".to_string());
+        }
+        let identity = line
+            .parse::<age::x25519::Identity>()
+            .map_err(|err| format!("parse age secret key at line {}: {err}", index + 1))?;
+        identities.push(identity);
+    }
+    if identities.is_empty() {
+        return Err("no supported age secret keys found".to_string());
+    }
+    Ok(identities)
+}
+
+fn parse_age_recipients(input: &str) -> Result<Vec<age::x25519::Recipient>, String> {
+    let mut recipients = Vec::new();
+    for (index, raw_line) in input.lines().enumerate() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let recipient = line
+            .parse::<age::x25519::Recipient>()
+            .map_err(|err| format!("parse age public key at line {}: {err}", index + 1))?;
+        recipients.push(recipient);
+    }
+    if recipients.is_empty() {
+        return Err("no age public keys found".to_string());
+    }
+    Ok(recipients)
+}
+
+/// 为 secret key 派生 age 公钥，解析失败时返回 ""。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativeAgePublicKey<
     'local,
@@ -1835,7 +1835,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
-// Full compile (write_output = false): returns CompileResult. Bound to the Kotlin `Compiler` object.
+// 完整编译（write_output = false）：返回 CompileResult。绑定到 Kotlin `Compiler` 对象。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativeCompile<
     'local,
@@ -1846,6 +1846,122 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
 ) -> jstring {
     env.with_env(|env| Ok::<_, jni::errors::Error>(handle_compile_request(env, request_json)))
         .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+// 面向编译器的编译入口。绑定到 Kotlin `Compiler` 对象。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Compiler_nativeCompile<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _compiler: JObject<'local>,
+    request_json: JString<'local>,
+) -> jstring {
+    env.with_env(|env| Ok::<_, jni::errors::Error>(handle_compile_request(env, request_json)))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+// 原始编译：返回 CompileRawResult{configRaw,...}。唯一会解密
+// age 加密配置文件的模式。绑定到 Kotlin `Compiler` 对象。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Compiler_nativeCompileRaw<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _compiler: JObject<'local>,
+    request_json: JString<'local>,
+) -> jstring {
+    env.with_env(|env| Ok::<_, jni::errors::Error>(handle_compile_raw_request(env, request_json)))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+// 仅启动时的 host prepare：绑定 provider 路径并把预览隔离到编译后 YAML
+// 的副本上，返回内核接收的字节。绑定到 Kotlin `Compiler` 对象。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Compiler_nativePrepareHost<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _compiler: JObject<'local>,
+    yaml: JString<'local>,
+    profile_dir: JString<'local>,
+    preview: jboolean,
+) -> jni::sys::jbyteArray {
+    env.with_env(|env| {
+        let yaml = yaml.try_to_string(env)?;
+        let dir = profile_dir.try_to_string(env)?;
+        let prepared = catch_compiler_panic(|| {
+            crate::host::prepare(&yaml, std::path::Path::new(&dir), preview != jni::sys::JNI_FALSE)
+        });
+        match prepared {
+            Ok(output) => {
+                Ok::<_, jni::errors::Error>(env.byte_array_from_slice(output.as_bytes())?.into_raw())
+            }
+            Err(message) => {
+                env.throw_new(
+                    jni_str!("java/lang/IllegalArgumentException"),
+                    jni::strings::JNIString::from(message),
+                )?;
+                Ok(std::ptr::null_mut())
+            }
+        }
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+// 面向 Kotlin `YamlCodec` 的 YAML ⇄ JSON 转换。与编译器相同的 Go 解析器。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_github_lmfirefly_flycat_core_util_YamlCodec_nativeConvert<
+    'local,
+>(
+    mut env: EnvUnowned<'local>,
+    _codec: JObject<'local>,
+    input: JString<'local>,
+    marshal: jboolean,
+    profile: jboolean,
+) -> jstring {
+    env.with_env(|env| {
+        let input = input.try_to_string(env)?;
+        let mode = if marshal != jni::sys::JNI_FALSE {
+            c"marshal"
+        } else if profile != jni::sys::JNI_FALSE {
+            c"profile"
+        } else {
+            c"parse"
+        };
+        match crate::engine::yaml::bridge::convert(&input, mode) {
+            Ok(output) => Ok::<_, jni::errors::Error>(env.new_string(output)?.into_raw()),
+            Err(message) => {
+                env.throw_new(
+                    jni_str!("java/lang/IllegalArgumentException"),
+                    jni::strings::JNIString::from(message),
+                )?;
+                Ok(std::ptr::null_mut())
+            }
+        }
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+fn handle_compile_raw_request(env: &mut Env, request_json: JString) -> jstring {
+    let payload = match request_json.try_to_string(env) {
+        Ok(value) => value,
+        Err(err) => {
+            env.exception_clear();
+            return new_java_string(env, compile_raw_error_json(format!("read JNI request: {err}")));
+        }
+    };
+
+    let result = catch_compiler_panic(|| match serde_json::from_str::<CompileRequest>(&payload) {
+        Ok(request) => compile_raw_request(request),
+        Err(err) => Err(format!("decode override request: {err}")),
+    });
+
+    let response_json = match result {
+        Ok(result) => encode_compile_raw_result(result),
+        Err(err) => compile_raw_error_json(err),
+    };
+    new_java_string(env, response_json)
 }
 
 #[unsafe(no_mangle)]
@@ -1890,8 +2006,8 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     env.with_env(|env| {
         cache_java_vm(env);
 
-        // Defensive registration: compile-and-load must always have Rust callbacks ready,
-        // even if nativeInit ordering is altered by process/startup lifecycle.
+        // 防御性注册：compile-and-load 必须始终准备好 Rust 回调，
+        // 即使 nativeInit 的调用顺序被进程/启动生命周期改变。
         let query_symbols = match resolve_mihomo_query_symbols() {
             Ok(s) => s,
             Err(err) => {
@@ -2020,7 +2136,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
 
             let _ = complete_deferred_local(env, &completable, sync_error.as_deref());
 
-            // sync_mode does not create a global callback object.
+            // sync_mode 不创建全局回调对象。
         } else {
             unsafe { (bridge_symbols.load_compiled_raw)(raw_completable, raw_config) };
         }
@@ -2985,21 +3101,17 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     _bridge: JObject<'local>,
 ) -> jstring {
     env.with_env(|env| {
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
-        };
-        let raw_ptr = unsafe { (symbols.gen_x25519_key_pair)() };
-        if raw_ptr.is_null() {
-            return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
-        }
-        let response = unsafe { CStr::from_ptr(raw_ptr) }.to_string_lossy().into_owned();
-        unsafe { free(raw_ptr.cast()) };
-        Ok::<_, jni::errors::Error>(new_java_string(env, response))
+        let identity = age::x25519::Identity::generate();
+        let secret = identity.to_string().expose_secret().to_string();
+        let public = identity.to_public().to_string();
+        let json = serde_json::json!({ "secretKey": secret, "publicKey": public }).to_string();
+        Ok::<_, jni::errors::Error>(new_java_string(env, json))
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
+// 混合（后量子）密钥生成在 Rust age 绑定中不可用；它返回
+// null，与编译器拒绝混合 secret key 的行为一致。
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativeGenHybridKeyPair<
     'local,
@@ -3007,20 +3119,8 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
     mut env: EnvUnowned<'local>,
     _bridge: JObject<'local>,
 ) -> jstring {
-    env.with_env(|env| {
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
-        };
-        let raw_ptr = unsafe { (symbols.gen_hybrid_key_pair)() };
-        if raw_ptr.is_null() {
-            return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
-        }
-        let response = unsafe { CStr::from_ptr(raw_ptr) }.to_string_lossy().into_owned();
-        unsafe { free(raw_ptr.cast()) };
-        Ok::<_, jni::errors::Error>(new_java_string(env, response))
-    })
-    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+    env.with_env(|_env| Ok::<_, jni::errors::Error>(std::ptr::null_mut()))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
 #[unsafe(no_mangle)]
@@ -3035,10 +3135,6 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
         if secret_keys.as_raw().is_null() {
             return Ok::<_, jni::errors::Error>(false as jboolean);
         }
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(false as jboolean),
-        };
         let secret_keys_s = match secret_keys.try_to_string(env) {
             Ok(s) => s,
             Err(_) => {
@@ -3046,8 +3142,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
                 return Ok::<_, jni::errors::Error>(false as jboolean);
             }
         };
-        let secret_keys_c = CString::new(secret_keys_s).unwrap_or_default();
-        let ok = unsafe { (symbols.verify_secret_keys)(secret_keys_c.as_ptr()) != 0 };
+        let ok = parse_age_identities(&secret_keys_s).is_ok();
         Ok::<_, jni::errors::Error>(ok as jboolean)
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -3065,10 +3160,6 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
         if secret_keys.as_raw().is_null() {
             return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
         }
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
-        };
         let secret_keys_s = match secret_keys.try_to_string(env) {
             Ok(s) => s,
             Err(_) => {
@@ -3076,13 +3167,18 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
                 return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
             }
         };
-        let secret_keys_c = CString::new(secret_keys_s).unwrap_or_default();
-        let raw_ptr = unsafe { (symbols.to_public_keys)(secret_keys_c.as_ptr()) };
-        if raw_ptr.is_null() {
-            return Ok::<_, jni::errors::Error>(std::ptr::null_mut());
-        }
-        let response = unsafe { CStr::from_ptr(raw_ptr) }.to_string_lossy().into_owned();
-        unsafe { free(raw_ptr.cast()) };
+        let identities = match parse_age_identities(&secret_keys_s) {
+            Ok(value) => value,
+            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
+        };
+        let public_keys: Vec<String> = identities
+            .into_iter()
+            .map(|identity| identity.to_public().to_string())
+            .collect();
+        let response = match serde_json::to_string(&public_keys) {
+            Ok(value) => value,
+            Err(_) => return Ok::<_, jni::errors::Error>(std::ptr::null_mut()),
+        };
         Ok::<_, jni::errors::Error>(new_java_string(env, response))
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -3100,10 +3196,6 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
         if public_keys.as_raw().is_null() {
             return Ok::<_, jni::errors::Error>(false as jboolean);
         }
-        let symbols = match resolve_mihomo_query_symbols() {
-            Ok(s) => s,
-            Err(_) => return Ok::<_, jni::errors::Error>(false as jboolean),
-        };
         let public_keys_s = match public_keys.try_to_string(env) {
             Ok(s) => s,
             Err(_) => {
@@ -3111,8 +3203,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
                 return Ok::<_, jni::errors::Error>(false as jboolean);
             }
         };
-        let public_keys_c = CString::new(public_keys_s).unwrap_or_default();
-        let ok = unsafe { (symbols.verify_public_keys)(public_keys_c.as_ptr()) != 0 };
+        let ok = parse_age_recipients(&public_keys_s).is_ok();
         Ok::<_, jni::errors::Error>(ok as jboolean)
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
@@ -3361,7 +3452,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
             }
         };
 
-        let compiled = match compile_raw_request(request) {
+        let config_raw = match compile_root_config_raw(request) {
             Ok(value) => value,
             Err(err) => {
                 return Ok::<_, jni::errors::Error>(new_java_string(env, encode_inspect_error(err)));
@@ -3369,7 +3460,7 @@ pub extern "system" fn Java_com_github_lmfirefly_flycat_core_bridge_Bridge_nativ
         };
 
         let response = inspect_compiled_groups_from_raw(
-            &compiled.config_raw,
+            &config_raw,
             &profile_dir,
             exclude_not_selectable,
         )
@@ -3441,7 +3532,7 @@ fn handle_compile_request(env: &mut Env, request_json: JString) -> jstring {
     new_java_string(env, response_json)
 }
 
-/// Keep an engine panic from unwinding across JNI and killing the hosting Android process.
+/// 防止引擎 panic 穿越 JNI 展开并杀死承载的 Android 进程。
 fn catch_compiler_panic<T>(compile: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(compile)).unwrap_or_else(|panic| {
         Err(format!(
@@ -3463,8 +3554,8 @@ fn new_java_string(env: &mut Env, content: String) -> jstring {
     match env.new_string(content) {
         Ok(s) => s.into_raw(),
         Err(_) => {
-            // JNI ref table exhaustion or OOM — return null to avoid process abort.
-            // Callers receive a null jstring which propagates as null to Kotlin.
+            // JNI 引用表耗尽或 OOM — 返回 null 以避免进程中止。
+            // 调用方收到 null jstring，它在 Kotlin 中传播为 null。
             env.exception_clear();
             std::ptr::null_mut()
         }
@@ -3473,7 +3564,9 @@ fn new_java_string(env: &mut Env, content: String) -> jstring {
 
 #[cfg(test)]
 mod tests {
-    use super::catch_compiler_panic;
+    use age::secrecy::ExposeSecret;
+
+    use super::{catch_compiler_panic, parse_age_identities, parse_age_recipients};
 
     #[test]
     fn compiler_panic_becomes_a_compile_error() {
@@ -3482,5 +3575,27 @@ mod tests {
             result,
             Err("native override compiler panicked: Boa collector failure".to_string())
         );
+    }
+
+    #[test]
+    fn age_key_helpers_parse_x25519_keys_without_go() {
+        let identity = age::x25519::Identity::generate();
+        let secret = identity.to_string().expose_secret().to_string();
+        let recipient = identity.to_public().to_string();
+
+        let identities = parse_age_identities(&format!("# generated\n{secret}\n"))
+            .expect("x25519 secret key must parse");
+        assert_eq!(identities.len(), 1);
+        assert_eq!(identities[0].to_public().to_string(), recipient);
+
+        let recipients = parse_age_recipients(&recipient).expect("x25519 public key must parse");
+        assert_eq!(recipients.len(), 1);
+    }
+
+    #[test]
+    fn age_key_helpers_reject_hybrid_and_empty_input() {
+        assert!(parse_age_identities("AGE-SECRET-KEY-PQ-1EXAMPLE").is_err());
+        assert!(parse_age_identities("").is_err());
+        assert!(parse_age_recipients("").is_err());
     }
 }

@@ -14,6 +14,7 @@ internal val ZhHansFlyStrings_Override: FlyStrings_Override = FlyStrings_Overrid
         AddDirectRules = "添加直连规则",
         PuddingDog = "布丁狗的订阅转换",
         Acl4ssrOnlineFull = "ACL4SSR Online Full",
+        EbpfListener = "eBPF 监听器",
         CopyName = "%s (副本)",
     ),
     Empty = FlyStrings_Override_Empty(
@@ -109,6 +110,7 @@ internal val ZhFlyStrings_Override: FlyStrings_Override = FlyStrings_Override(
         AddDirectRules = "新增直連規則",
         PuddingDog = "布丁狗的訂閱轉換",
         Acl4ssrOnlineFull = "ACL4SSR Online Full",
+        EbpfListener = "eBPF 監聽器",
         CopyName = "%s (副本)",
     ),
     Empty = FlyStrings_Override_Empty(
@@ -204,6 +206,7 @@ internal val EnFlyStrings_Override: FlyStrings_Override = FlyStrings_Override(
         AddDirectRules = "Add Direct Rules",
         PuddingDog = "Pudding Dog Subscription Conversion",
         Acl4ssrOnlineFull = "ACL4SSR Online Full",
+        EbpfListener = "eBPF Listener",
         CopyName = "%s (Copy)",
     ),
     Empty = FlyStrings_Override_Empty(
@@ -299,6 +302,7 @@ internal val JaFlyStrings_Override: FlyStrings_Override = FlyStrings_Override(
         AddDirectRules = "直通ルールを追加",
         PuddingDog = "Pudding Dog 購読変換",
         Acl4ssrOnlineFull = "ACL4SSR Online Full",
+        EbpfListener = "eBPF リスナー",
         CopyName = "%s (コピー)",
     ),
     Empty = FlyStrings_Override_Empty(
@@ -394,6 +398,7 @@ internal val RuFlyStrings_Override: FlyStrings_Override = FlyStrings_Override(
         AddDirectRules = "Добавить правила прямого доступа",
         PuddingDog = "Конвертация подписки Pudding Dog",
         Acl4ssrOnlineFull = "ACL4SSR Online Full",
+        EbpfListener = "eBPF-слушатель",
         CopyName = "%s (копия)",
     ),
     Empty = FlyStrings_Override_Empty(

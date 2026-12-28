@@ -6,12 +6,14 @@ on:
       channel:
         required: true
         type: string
-      kernel_channel:
-        required: true
-        type: string
       abi:
         required: true
         type: string
+      # 所有通道统一产出 mihomo 核心（libmihomocore.so，Shell ABI v3）+ Rust override。
+      kernel_channel:
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -41,17 +43,15 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-download-base-url: 'https://github.com/MetaCubeX/go/releases/download/build'
-          go-version: '1.27'
+          go-version: '1.28'
 
       - name: Setup Rust
-        # nightly + rust-src: the rust build uses -Zbuild-std and
-        # -Cpanic=immediate-abort to shrink liboverride.so (~18%), see
-        # RustBuilder in scripts/native-build.main.kts.
+        # 浮动 nightly（2026-12-29 复验：cargo test/clippy + 4 ABI liboverride.so 全过）。
         uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04 # nightly
         with:
-          toolchain: nightly
+          toolchain: "nightly"
           targets: armv7-linux-androideabi,aarch64-linux-android,i686-linux-android,x86_64-linux-android
-          components: rust-src, clippy
+          components: clippy
 
       - name: Cache Rust
         uses: actions/cache@v6
@@ -124,14 +124,16 @@ jobs:
           ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
           ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/30.0.16248370
-        run: kotlin scripts/native-build.main.kts --go --rust
+        run: kotlin scripts/native-build.main.kts --go --rust --shell --compat
 
       - name: Verify native outputs
         shell: bash
         run: |
           set -eu
           test -f "jniLibs/${{ inputs.abi }}/libmihomo.so"
+          test -f "jniLibs/${{ inputs.abi }}/libcompat.so"
           test -f "jniLibs/${{ inputs.abi }}/liboverride.so"
+          test -f "jniLibs/${{ inputs.abi }}/libmihomocore.so"
 
       - name: Upload ABI artifact
         uses: actions/upload-artifact@v7
@@ -139,6 +141,8 @@ jobs:
           name: native-${{ inputs.channel }}-${{ inputs.abi }}
           path: |
             jniLibs/${{ inputs.abi }}/libmihomo.so
+            jniLibs/${{ inputs.abi }}/libcompat.so
+            jniLibs/${{ inputs.abi }}/libmihomocore.so
             jniLibs/${{ inputs.abi }}/liboverride.so
           if-no-files-found: error
 

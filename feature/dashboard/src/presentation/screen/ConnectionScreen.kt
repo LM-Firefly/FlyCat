@@ -125,6 +125,10 @@ private fun ConnectionSort.getDisplayName(): String = when (this) {
 
 @Composable
 fun ConnectionScreen(navigator: Navigator) {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.github.lmfirefly.flycat.core.util.ConnectionViewVisibility.acquire()
+        onDispose { com.github.lmfirefly.flycat.core.util.ConnectionViewVisibility.release() }
+    }
     val viewModel = koinViewModel<ConnectionViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val connectionLists by viewModel.filteredConnectionsByTab.collectAsStateWithLifecycle()

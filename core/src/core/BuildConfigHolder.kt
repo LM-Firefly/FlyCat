@@ -22,8 +22,8 @@
 package com.github.lmfirefly.flycat.core
 
 /**
- * Shared holder for app build config values.
- * Initialized in Application.onCreate to allow feature modules to access version info without depending on the app module's BuildConfig.
+ * 应用构建配置值的共享持有者。
+ * 在 Application.onCreate 中初始化，使 feature 模块无需依赖 app 模块的 BuildConfig 即可访问版本信息。
  */
 object BuildConfigHolder {
     lateinit var versionName: String
@@ -38,7 +38,12 @@ object BuildConfigHolder {
     var kernelGitVersion: String = ""
         private set
 
-    fun init(versionName: String, applicationId: String, uiBuildId: String = "", kernelGitVersion: String = "") {
+    fun init(
+        versionName: String,
+        applicationId: String,
+        uiBuildId: String = "",
+        kernelGitVersion: String = "",
+    ) {
         this.versionName = versionName
         this.applicationId = applicationId
         this.uiBuildId = uiBuildId
