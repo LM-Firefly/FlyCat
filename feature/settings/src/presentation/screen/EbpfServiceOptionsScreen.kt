@@ -45,15 +45,14 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /**
- * Settings that are meaningful for the standalone root eBPF socket bridge.
- * Shares [NetworkSettingsViewModel] with the picker screen.
+ * 对独立 root eBPF socket bridge 有意义的设置。
+ * 与选择器屏幕共享 [NetworkSettingsViewModel]。
  */
 @Composable
 fun EbpfServiceOptionsScreen(navigator: Navigator) {
     val scrollBehavior = MiuixScrollBehavior()
     val viewModel = koinViewModel<NetworkSettingsViewModel>()
     val tunServiceOptionsUiState by viewModel.tunServiceOptionsUiState.collectAsStateWithLifecycle()
-    val ebpfOptions by viewModel.ebpfServiceOptionsUiState.collectAsStateWithLifecycle()
     GlassScaffold(
         topBar = {
             TopBar(
@@ -86,12 +85,6 @@ fun EbpfServiceOptionsScreen(navigator: Navigator) {
                         title = FlyTxt.NetworkSettings.VpnOptions.EnableIpv6Title,
                         checked = tunServiceOptionsUiState.common.enableIPv6,
                         onCheckedChange = viewModel::onEnableIPv6Change,
-                    )
-                    PreferenceSwitchItem(
-                        title = FlyTxt.NetworkSettings.EbpfOptions.BypassCnTitle,
-                        summary = FlyTxt.NetworkSettings.EbpfOptions.BypassCnSummary,
-                        checked = ebpfOptions.bypassCn,
-                        onCheckedChange = viewModel::onEbpfBypassCnChange,
                     )
                 }
             }

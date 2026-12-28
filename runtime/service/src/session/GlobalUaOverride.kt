@@ -26,9 +26,11 @@ import com.tencent.mmkv.MMKV
 import java.io.File
 
 /**
- * Injects app-level `global-ua` into the compile override chain so core provider refresh uses the
- * same User-Agent as Kotlin subscription downloads. Always appended last so it beats subscription
- * and user override values; not gated by disable-all.
+ * FlyCat 相对 YumeBox 移植的偏差（S2.1 偏差 1）：应用级 `global-ua` 被保留为一份
+ * 内部 spec，由 [com.github.lmfirefly.flycat.runtime.service.spec.SessionRuntimeSpecFactory]
+ * 在用户链解析完成**之后**追加到 override 链末尾，从而像其他文档一样流经 Rust
+ * `apply_overrides`（编译器不对它做特殊处理）。始终最后追加，因此优先级高于订阅
+ * 与用户 override 的值；透传模式下完全跳过（空链、源文件逐字节原样）。
  */
 object GlobalUaOverride {
     const val FILE_NAME = "__global_ua_override__.yaml"

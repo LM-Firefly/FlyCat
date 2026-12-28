@@ -1,6 +1,6 @@
-//! JSON encoding of compile results, shared by the JNI, C ABI and CLI entry points.
+//! 编译结果的 JSON 编码，由 JNI、C ABI 与 CLI 入口共用。
 //!
-//! Every entry point must answer with a well-formed result document even when encoding itself fails, hence the hard-coded fallbacks.
+//! 即使编码本身失败，每个入口也必须应答一份格式良好的结果文档，因此存在硬编码的回退值。
 
 use crate::model::{CompileRawResult, CompileResult};
 
@@ -21,6 +21,10 @@ pub fn compile_error_json(message: impl Into<String>) -> String {
         error: Some(message.into()),
     })
     .unwrap_or_else(|_| COMPILE_ERROR_FALLBACK.to_string())
+}
+
+pub fn encode_compile_raw_result(result: CompileRawResult) -> String {
+    serde_json::to_string(&result).unwrap_or_else(|_| COMPILE_RAW_ERROR_FALLBACK.to_string())
 }
 
 pub fn compile_raw_error_json(message: impl Into<String>) -> String {

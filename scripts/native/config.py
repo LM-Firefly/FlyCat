@@ -1,4 +1,4 @@
-"""Project configuration and Android toolchain discovery."""
+"""项目配置读取与 Android 工具链发现。"""
 
 from __future__ import annotations
 
@@ -155,6 +155,19 @@ class NdkTools:
     def get_strip_path(self) -> Path:
         extension = ".exe" if SystemDetector.os_name() == "windows" else ""
         return self._tool(f"llvm-strip{extension}")
+
+    def get_libclang_dir(self) -> Path | None:
+        """Directory holding libclang for bindgen, or None when the NDK does not ship it."""
+        toolchain_bin_dir = self.ndk_dir / "toolchains" / "llvm" / "prebuilt" / SystemDetector.host_tag() / "bin"
+        if SystemDetector.os_name() == "windows":
+            return toolchain_bin_dir if (toolchain_bin_dir / "libclang.dll").is_file() else None
+        toolchain_root = toolchain_bin_dir.parent
+        for candidate in (toolchain_root / "lib64", toolchain_root / "lib", toolchain_bin_dir):
+            if candidate.is_dir() and (
+                any(candidate.glob("libclang.so*")) or (candidate / "libclang.dylib").is_file()
+            ):
+                return candidate
+        return None
 
     def get_min_android_api(self) -> int:
         return max(self.config.get_int("android.minSdk", 24), 24)

@@ -58,6 +58,10 @@ private const val TOPOLOGY_GLASS_ALPHA = 0.55f
 
 @Composable
 fun TopologyChart(connections: List<ConnectionInfo>, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.github.lmfirefly.flycat.core.util.ConnectionViewVisibility.acquire()
+        onDispose { com.github.lmfirefly.flycat.core.util.ConnectionViewVisibility.release() }
+    }
     val textMeasurer = rememberTextMeasurer()
     val colorScheme = MiuixTheme.colorScheme
     val isLightTheme = !isDarkTheme()
@@ -165,7 +169,7 @@ private fun calculateSankeyLayout(sankeyData: SankeyData, size: Size, textHeight
     val nodeWidth = with(density) { 12.dp.toPx() }
     val nodeGap = with(density) { 8.dp.toPx() }
     val nodeById = sankeyData.nodes.associateBy { it.id }
-    // Compute in/out values locally without mutating Node
+    // 计算 in/out 值而不修改 Node
     val inValue = mutableMapOf<Int, Float>().withDefault { 0f }
     val outValue = mutableMapOf<Int, Float>().withDefault { 0f }
     sankeyData.links.forEach { link ->
@@ -173,7 +177,7 @@ private fun calculateSankeyLayout(sankeyData: SankeyData, size: Size, textHeight
         inValue[link.target] = inValue.getValue(link.target) + link.value
     }
     val nodeValue = sankeyData.nodes.associate { node -> node.id to max(inValue.getValue(node.id), outValue.getValue(node.id)).coerceAtLeast(1f) }
-    // Position nodes by layer
+    // 按层定位节点
     val layers = sankeyData.nodes.groupBy { it.layer }
     val maxLayerTotalValue = layers.values.maxOfOrNull { layerNodes -> layerNodes.fold(0f) { acc, node -> acc + max(nodeValue.getValue(node.id), textHeights[node.id] ?: 0f) } } ?: 0f
     val maxLayerNodeCount = layers.values.maxOfOrNull { it.size } ?: 0

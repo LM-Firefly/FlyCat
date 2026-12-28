@@ -5,7 +5,9 @@ edition = "2024"
 
 [lib]
 name = "override"
-crate-type = ["rlib", "cdylib"]
+# Android links this crate as a static archive into the Go c-shared liboverride.so
+# (scripts/native/rust_builder.py passes --crate-type staticlib to cargo ndk rustc).
+crate-type = ["rlib", "staticlib"]
 
 [[bin]]
 name = "override"

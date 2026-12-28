@@ -24,6 +24,7 @@ import android.content.Context
 import com.github.lmfirefly.flycat.core.model.override.MetadataIndex
 import com.github.lmfirefly.flycat.core.model.override.OverrideContentType
 import com.github.lmfirefly.flycat.core.model.override.OverrideMetadata
+import com.github.lmfirefly.flycat.core.model.override.findOverrideFile
 import com.github.lmfirefly.flycat.core.model.profile.ProfileBinding
 import com.github.lmfirefly.flycat.core.util.YamlCodec
 import kotlinx.coroutines.Dispatchers
@@ -34,15 +35,13 @@ import timber.log.Timber
 import java.io.File
 
 /**
- * Single source of truth for `overrides/metadata.yaml`.
+ * `overrides/metadata.yaml` 的唯一权威数据源。
  *
- * Both [OverrideConfigStore] and [ProfileBindingStore] delegate all metadata
- * index reads and writes to this store, eliminating the dual-cache data race
- * that previously existed when both stores independently cached, sanitized,
- * and wrote the same YAML file.
+ * [OverrideConfigStore] 与 [ProfileBindingStore] 的所有元数据索引读写都委托给
+ * 本存储，消除了此前两个存储各自独立缓存、清理并写入同一 YAML 文件时
+ * 存在的双缓存数据竞争。
  *
- * All mutating operations are serialized via [Mutex] to guarantee atomic
- * read-modify-write semantics.
+ * 所有修改操作均通过 [Mutex] 串行化，以保证原子的读-改-写语义。
  */
 class MetadataIndexStore(context: Context) {
     private val overridesDir = File(context.filesDir, "overrides")
@@ -51,22 +50,21 @@ class MetadataIndexStore(context: Context) {
     private val mutex = Mutex()
     @Volatile
     private var cachedIndex: MetadataIndex? = null
-    // ── Read-only access ─────────────────────────────────────────────────
+    // ── 只读访问 ─────────────────────────────────────────────────────────
     /**
-     * Returns the cached metadata index, loading from disk on first access.
-     * The returned snapshot is immutable; callers must not assume it stays
-     * current across suspension points.
+     * 返回缓存的元数据索引，首次访问时从磁盘加载。
+     * 返回的快照是不可变的；调用方不得假设它在挂起点之后仍保持最新。
      */
     suspend fun getIndex(): MetadataIndex = mutex.withLock { loadIndex() }
     /**
-     * Synchronous read of the cached index. Returns `null` if the index has
-     * not been loaded yet (i.e. [getIndex] was never called).
+     * 同步读取缓存的索引。若索引尚未加载（即从未调用过 [getIndex]），
+     * 则返回 `null`。
      */
     fun getCachedIndex(): MetadataIndex? = cachedIndex
-    // ── Atomic config mutations ──────────────────────────────────────────
+    // ── 原子配置变更 ─────────────────────────────────────────────────────
     /**
-     * Atomically loads the index, transforms the `configs` map, and saves.
-     * Returns the updated index, or the original if [transform] produced no change.
+     * 原子地加载索引、转换 `configs` 映射并保存。
+     * 返回更新后的索引；若 [transform] 未产生变更则返回原索引。
      */
     suspend fun updateConfigs(transform: (Map<String, OverrideMetadata>) -> Map<String, OverrideMetadata>): MetadataIndex = mutex.withLock {
         val index = loadIndex()
@@ -77,8 +75,8 @@ class MetadataIndexStore(context: Context) {
         updated
     }
     /**
-     * Atomically removes a config entry **and** strips that override ID from
-     * every profile binding chain — all in a single write.
+     * 原子地移除某个配置条目，**同时**从每条配置文件绑定链中剥除该
+     * override ID —— 全部在一次写入中完成。
      */
     suspend fun removeConfigWithBindings(configId: String): MetadataIndex = mutex.withLock {
         val index = loadIndex()
@@ -88,15 +86,14 @@ class MetadataIndexStore(context: Context) {
         updated
     }
     /**
-     * Non-suspending variant of [updateConfigs] for use in non-suspend contexts
-     * (e.g. [OverrideConfigStore.saveConfigContent]). Operates on the cached index
-     * without acquiring the mutex; safe only when the caller is on a single thread
-     * or the operation is idempotent.
+     * [updateConfigs] 的非挂起变体，用于非 suspend 上下文
+     * （如 [OverrideConfigStore.saveConfigContent]）。直接在缓存索引上操作、
+     * 不获取互斥锁；仅当调用方处于单线程，或该操作是幂等时才安全。
      */
     fun updateConfigsSync(updatedIndex: MetadataIndex): MetadataIndex {saveIndex(updatedIndex); return updatedIndex}
-    // ── Atomic profile-chain mutations ───────────────────────────────────
+    // ── 原子 profile 链变更 ──────────────────────────────────────────────
     /**
-     * Atomically loads the index, transforms the `profileChains` map, and saves.
+     * 原子地加载索引、转换 `profileChains` 映射并保存。
      */
     suspend fun updateProfileChains(transform: (Map<String, ProfileBinding>) -> Map<String, ProfileBinding>): MetadataIndex = mutex.withLock {
         val index = loadIndex()
@@ -107,36 +104,31 @@ class MetadataIndexStore(context: Context) {
         updated
     }
     /**
-     * Atomically removes [overrideId] from every profile binding chain.
+     * 从每条配置文件绑定链中原子地移除 [overrideId]。
      */
     suspend fun removeOverrideFromAllBindings(overrideId: String): MetadataIndex = updateProfileChains { chains ->
         chains.mapValues { (_, binding) -> binding.removeOverride(overrideId) }
     }
-    // ── File resolution helpers ──────────────────────────────────────────
+    // ── 文件解析辅助 ─────────────────────────────────────────────────────
     fun getConfigsDirectory(): File = configsDir
     /**
-     * Finds the on-disk file for [overrideId], checking the expected extension
-     * first then falling back to all known extensions.
+     * 查找 [overrideId] 对应的磁盘文件：先检查期望的扩展名，
+     * 然后回退到所有已知扩展名。
      */
-    fun findConfigFile(overrideId: String, contentType: OverrideContentType? = null): File? {
-        if (contentType != null) {
-            val expected = configsDir.resolve("$overrideId.${contentType.extension}")
-            if (expected.exists()) return expected
-        }
-        return CONFIG_EXTENSIONS.asSequence().map { ext -> configsDir.resolve("$overrideId.$ext") }.firstOrNull(File::exists)
-    }
+    fun findConfigFile(overrideId: String, contentType: OverrideContentType? = null): File? =
+        findOverrideFile(configsDir, overrideId, contentType)
     /**
-     * Returns `true` if the config metadata exists in the index **and** its
-     * backing file is present on disk, or if the file can be recovered.
+     * 若配置元数据存在于索引中**且**其 backing 文件在磁盘上存在，
+     * 或该文件可以被恢复，则返回 `true`。
      */
     suspend fun canRecoverConfig(configId: String): Boolean {
         val index = getIndex()
         val metadata = index.getById(configId)
         if (metadata != null) return findConfigFile(configId, metadata.contentType) != null
-        // Check if any file with that ID exists (recovery scenario)
-        return CONFIG_EXTENSIONS.any { ext -> configsDir.resolve("$configId.$ext").exists() }
+        // 检查是否存在该 ID 的任意文件（恢复场景）
+        return OverrideContentType.knownExtensions.any { ext -> configsDir.resolve("$configId.$ext").exists() }
     }
-    // ── Internal ─────────────────────────────────────────────────────────
+    // ── 内部实现 ─────────────────────────────────────────────────────────
     private fun loadIndex(): MetadataIndex {
         cachedIndex?.let { return it }
         val raw = readFromDisk()
@@ -159,8 +151,8 @@ class MetadataIndexStore(context: Context) {
         cachedIndex = index
     }
     /**
-     * If the index has no configs but config files exist on disk, recover
-     * metadata entries from the files.
+     * 若索引中没有 configs 但磁盘上存在配置文件，则从这些文件
+     * 恢复元数据条目。
      */
     private fun recoverConfigsIfNeeded(index: MetadataIndex): MetadataIndex {
         if (index.configs.isNotEmpty()) return index
@@ -180,14 +172,12 @@ class MetadataIndexStore(context: Context) {
         return index.copy(configs = recovered)
     }
     /**
-     * Strips legacy `preset-*` entries from both configs and profile chains.
+     * 共享的持久化过滤器（YumeBox `withSanitizedBindings`）：从 configs 中丢弃
+     * 传统 `preset-*` 条目，并从每条 profile 链中丢弃传统/已废弃/缺失的 id ——
+     * 与编译管道应用的规则一致。
      */
     private fun sanitize(index: MetadataIndex): MetadataIndex {
-        val configs = index.configs.filterValues { !isLegacyPresetId(it.id) }
-        val chains = index.profileChains.mapValues { (_, binding) -> binding.copy(overrideIds = binding.overrideIds.filterNot(::isLegacyPresetId)) }
-        return if (configs === index.configs && chains === index.profileChains) index
-        else index.copy(configs = configs, profileChains = chains)
+        val configs = index.configs.filterKeys { !OverrideMetadata.isLegacyPresetId(it) }
+        return index.copy(configs = configs).withSanitizedBindings()
     }
-    private fun isLegacyPresetId(id: String): Boolean = id.startsWith(OverrideMetadata.LEGACY_SYSTEM_PREFIX)
-    companion object { private val CONFIG_EXTENSIONS = setOf("yaml", "yml", "js") }
 }

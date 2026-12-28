@@ -94,17 +94,23 @@ A clean checkout cannot build the APK until native artifacts exist. `docs/README
 project uses no git submodules — fetch the kernel and generate assets first.
 
 1. Toolchain: **OpenJDK 26**, Android SDK 37 (compileSdk 37, **minSdk 33**, build-tools 37.0.0),
-   **NDK (Android Native Development Kit) 30.0.16248370**, CMake 3.22.1, Go 1.27 (MetaCubeX build),
-   **Rust nightly** + `rust-src` + `cargo-ndk`. Gradle provisions the JDK (Java Development Kit) via
+   **NDK (Android Native Development Kit) 30.0.16248370**, CMake 3.22.1, Go 1.28 (MetaCubeX build),
+   **Rust nightly** (floating) + `cargo-ndk`. Gradle provisions the JDK (Java Development Kit) via
    the foojay toolchain resolver.
 2. `local.properties`: `sdk.dir=...` (and `ndk.dir=...` if needed).
-3. Fetch kernel: `./scripts/sync-kernel.sh <alpha|meta|smart>` — clones mihomo into
-   `lib/mihomo/mihomo`, updates `kernel.properties`, applies `.github/patches/mihomo/*.patch`.
-   Variant-specific replacements live in `.github/patches/mihomo/{smart,ebpf}/` (same filename
-   overrides the default).
+3. Fetch kernel: `./scripts/sync-kernel.sh <alpha|meta|smart|concord|clash-rs|meow-rs>` —
+   mihomo channels clone into `lib/mihomo/mihomo` and update `kernel.properties`
+   (`external.mihomo.*`); `concord`/`clash-rs`/`meow-rs` clone the Rust kernel sources into
+   `lib/<runtime>/<runtime>` (`external.<runtime>.*`). Patches under
+   `.github/patches/mihomo/*.patch` (or `.github/patches/<runtime>/*.patch`) are applied in
+   sorted order. Variant-specific replacements live in `.github/patches/mihomo/{smart,ebpf}/`
+   (same filename overrides the default; `sync-kernel.sh` selects by channel argument,
+   `go_core.py` by `external.mihomo.suffix`).
 4. Build natives + geo: `kotlin scripts/native-build.main.kts --all` (or `--go` / `--rust` /
-   `--geo` / `--clean`). Requires the Kotlin CLI `kotlin` on PATH (CI installs it with
-   `fwilhe2/setup-kotlin`). Outputs `jniLibs/<abi>/{libmihomo,liboverride}.so`,
+   `--shell` / `--compat` / `--runtime <id>` / `--geo` / `--clean`). Requires the Kotlin CLI
+   `kotlin` on PATH (CI installs it with
+   `fwilhe2/setup-kotlin`). Outputs `jniLibs/<abi>/{libmihomo,libcompat,libmihomocore,liboverride}.so`
+   (PIE shell, out-of-process bridge, kernel adapter, Rust override compiler),
    `build/generated/core-version.properties`, and `build/generated/assets/geo/*` (bundled into
    every APK).
 5. Package the APK with Gradle (see Commands).
@@ -129,9 +135,13 @@ project uses no git submodules — fetch the kernel and generate assets first.
 # libjavet XZ release assets (build/generated/libjavet/)
 ./gradlew :extension:compressJavetNative
 
-# Rust tests / lint (the only real unit tests in the repo)
+# Rust tests / lint
 cd lib/native/rust && cargo test
 cd lib/native/rust && cargo clippy -- -D warnings
+
+# Go tests (kernel adapter + YAML parser)
+cd lib/native/go && GOOS=linux GOARCH=amd64 CGO_ENABLED=1 go test ./kernel
+cd lib/native/yaml && go test ./...
 
 # KSP (Kotlin Symbol Processing) codegen check (room3, in :data) — :locale has no KSP task anymore (Lyricist strings are committed sources)
 ./gradlew :data:compileDebugKotlin
@@ -141,7 +151,7 @@ Windows: `.\gradlew.bat` instead of `./gradlew`. Published APKs land in `output_
 with a `.apk.json` identity sidecar; plain `assemble*` outputs stay under `<module>/build/outputs/apk/`.
 
 There are **no Kotlin/JVM (Java Virtual Machine) unit tests** wired up; don't invent a test task.
-Verification is compile + Rust tests + CI (PR workflow builds geo → 4 ABIs → bundle → APK;
+Verification is compile + Rust/Go tests + CI (PR workflow builds geo → 4 ABIs → bundle → APK;
 CI runs **both** MMKV lines). UI 改动自测走模拟器：
 `adb install -r -d app/build/outputs/apk/debug/*x86_64*.apk`，launcher 是
 `com.github.lmfirefly.flycat/.MainActivityAlias`，深链 `flycat://…`
@@ -198,6 +208,10 @@ CI runs **both** MMKV lines). UI 改动自测走模拟器：
 - **Windows 宿主 PowerShell**：给 `adb shell` 的参数用单引号包整段（`adb shell 'run-as pkg …'`），
   双引号会被宿主吞掉；含中文/引号的 Python 不要内联，写成脚本文件再执行；ffmpeg `-vf` 表达式内
   逗号需 `\,` 转义。
+- **Windows 上的原生命令验证放到 WSL 里跑**：本机 rustup/链接器环境不可靠（MSVC `link.exe` 缺失、
+  rustup 工具链错乱等），Rust/原生相关的验证统一在 WSL（Arch-Linux，仓库在 `/mnt/d/...`）执行，
+  例如 `wsl bash -lc 'cd /mnt/d/firefly/…/FlyCat/lib/native/rust && cargo check'`；
+  不要把 Windows 宿主上的工具链报错当成代码问题。
 - **`.mimocode/ARCHITECTURE.md` 有陈旧点**（写作时为 0.5.8）：其中「最低 API 26」是错的，以
   `gradle.properties` 的 `android.minSdk=33` 为准。其余分层/DI/导航描述仍可参考。
 

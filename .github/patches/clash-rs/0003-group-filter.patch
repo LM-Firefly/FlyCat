@@ -1,0 +1,553 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 5f67c4b..b32f1df 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -753,6 +753,21 @@ dependencies = [
+  "syn 2.0.119",
+ ]
+ 
++[[package]]
++name = "bit-set"
++version = "0.5.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0700ddab506f33b20a03b13996eccd309a48e5ff77d0d95926aa0210fb4e95f1"
++dependencies = [
++ "bit-vec 0.6.3",
++]
++
++[[package]]
++name = "bit-vec"
++version = "0.6.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "349f9b6a179ed607305526ca489b34ad0a41aed5f7980fa90eb03160b69598fb"
++
+ [[package]]
+ name = "bit-vec"
+ version = "0.9.1"
+@@ -1401,6 +1416,7 @@ dependencies = [
+  "env_logger",
+  "etherparse 0.21.2",
+  "eyre",
++ "fancy-regex",
+  "flate2",
+  "futures",
+  "generic-array 1.4.5",
+@@ -3097,6 +3113,16 @@ version = "0.1.9"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+ 
++[[package]]
++name = "fancy-regex"
++version = "0.11.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b95f7c0680e4142284cf8b22c14a476e87d61b004a3a0861872b32ef7ead40a2"
++dependencies = [
++ "bit-set",
++ "regex",
++]
++
+ [[package]]
+ name = "fastrand"
+ version = "2.5.0"
+@@ -13695,7 +13721,7 @@ version = "0.6.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b5f6765e852b9b4dc8e2a76843e4d64d1cea8e79bcde0b6901aea8e7c7f08282"
+ dependencies = [
+- "bit-vec",
++ "bit-vec 0.9.1",
+  "time",
+ ]
+ 
+diff --git a/clash-lib/Cargo.toml b/clash-lib/Cargo.toml
+index e0b32f8..e1c89f9 100644
+--- a/clash-lib/Cargo.toml
++++ b/clash-lib/Cargo.toml
+@@ -77,6 +77,9 @@ idna = "1"
+ bytes = "1"
+ ipnet = { version = "2", features = ["serde"] }
+ regex = "1"
++# Backtracking engine for group filters: mihomo uses regexp2, and profile
++# filters rely on look-around, which `regex` (RE2) rejects.
++fancy-regex = "0.11"
+ byteorder = "1"
+ lru_time_cache = "0.11"
+ hashlink = { version = "0.12", features = ["serde_impl"] }
+diff --git a/clash-lib/src/app/outbound/manager.rs b/clash-lib/src/app/outbound/manager.rs
+index 4c99cc1..b40085e 100644
+--- a/clash-lib/src/app/outbound/manager.rs
++++ b/clash-lib/src/app/outbound/manager.rs
+@@ -26,9 +26,13 @@ use crate::{
+         loadbalance, reject, relay,
+         selector::{self, SelectorControl, ThreadSafeSelectorControl},
+         urltest,
+-        utils::{DialerConnector, OutboundHandlerRegistry},
++        utils::{
++            DialerConnector, OutboundHandlerRegistry,
++            provider_helper::GroupMemberFilter,
++        },
+     },
+ };
++use fancy_regex::Regex;
+ use hyper::Uri;
+ use serde::Serialize;
+ use std::{
+@@ -493,6 +497,7 @@ impl OutboundManager {
+                 icon: outbound_group.icon().cloned(),
+                 test_url: outbound_group.health_check().url.map(str::to_owned),
+                 providers: self.build_group_providers(outbound_group, handlers)?,
++                member_filter: group_member_filter(outbound_group)?,
+             };
+             let proxy_health = self.proxy_health.clone();
+             let handler: AnyOutboundHandler = match outbound_group {
+@@ -720,6 +725,33 @@ impl OutboundManager {
+     }
+ }
+ 
++/// The group's `filter`/`exclude-filter`, compiled once when the group is
++/// built. An invalid pattern fails the configuration load.
++fn group_member_filter(
++    group: &OutboundGroupProtocol,
++) -> Result<GroupMemberFilter, Error> {
++    let compile =
++        |pattern: Option<&str>, key: &str| -> Result<Option<Regex>, Error> {
++            let Some(pattern) = pattern else {
++                return Ok(None);
++            };
++            Regex::new(pattern).map(Some).map_err(|e| {
++                Error::InvalidConfig(format!(
++                    "proxy group {}: invalid `{}` pattern: {e}",
++                    group.name(),
++                    key
++                ))
++            })
++        };
++    Ok(GroupMemberFilter {
++        // `build_group_providers` puts the group's own `proxies:` provider
++        // first; only the `use:` providers after it are filtered.
++        from: usize::from(group.proxies().is_some_and(|p| !p.is_empty())),
++        include: compile(group.filter(), "filter")?,
++        exclude: compile(group.exclude_filter(), "exclude-filter")?,
++    })
++}
++
+ async fn initialize_providers(providers: Vec<ArcProxyProvider>) {
+     let mut failed = vec![];
+     let mut loaded = false;
+@@ -1437,4 +1469,33 @@ mod tests {
+         }
+         Ok(())
+     }
++
++    /// An invalid `filter`/`exclude-filter` fails the configuration load
++    /// instead of panicking.
++    #[test]
++    fn invalid_group_filter_is_a_config_error() -> anyhow::Result<()> {
++        let group = OutboundGroupProtocol::Select(OutboundGroupSelect {
++            name: "hk".to_owned(),
++            filter: Some("(".to_owned()),
++            ..Default::default()
++        });
++        let Err(err) = super::group_member_filter(&group) else {
++            anyhow::bail!("an invalid `filter` was accepted");
++        };
++        assert!(
++            matches!(err, Error::InvalidConfig(_)),
++            "expected InvalidConfig, got {err:?}"
++        );
++
++        let group = OutboundGroupProtocol::Select(OutboundGroupSelect {
++            name: "hk".to_owned(),
++            exclude_filter: Some("*".to_owned()),
++            ..Default::default()
++        });
++        assert!(matches!(
++            super::group_member_filter(&group),
++            Err(Error::InvalidConfig(_))
++        ));
++        Ok(())
++    }
+ }
+diff --git a/clash-lib/src/config/def.rs b/clash-lib/src/config/def.rs
+index 81698cd..82a55b2 100644
+--- a/clash-lib/src/config/def.rs
++++ b/clash-lib/src/config/def.rs
+@@ -705,8 +705,6 @@ fn ignored_options(config: &Value) -> Vec<String> {
+         (
+             "proxy-groups",
+             &[
+-                "filter",
+-                "exclude-filter",
+                 "exclude-type",
+                 "include-all",
+                 "include-all-proxies",
+@@ -1288,14 +1286,43 @@ mod tests {
+     #[test]
+     fn options_that_change_group_members_are_reported() -> anyhow::Result<()> {
+         let config = serde_yaml::from_str(
+-            "{proxy-groups: [{name: hk, type: select, filter: HK, use: [p]}, {name: \
+-             all, type: select, proxies: [DIRECT]}], proxy-providers: {p: {type: \
+-             http, url: 'http://a', override: {udp: true}}}}",
++            "{proxy-groups: [{name: hk, type: select, exclude-type: [ss], use: \
++             [p]}, {name: all, type: select, proxies: [DIRECT]}], \
++             proxy-providers: {p: {type: http, url: 'http://a', override: \
++             {udp: true}}}}",
+         )?;
+         let warnings = super::ignored_options(&config);
+         assert_eq!(warnings.len(), 2, "{warnings:?}");
+-        assert!(warnings[0].contains("`filter` of `hk`"));
++        assert!(warnings[0].contains("`exclude-type` of `hk`"));
+         assert!(warnings[1].contains("`override` of `p`"));
++
++        // `filter`/`exclude-filter` are supported and no longer reported.
++        let config = serde_yaml::from_str(
++            "{proxy-groups: [{name: hk, type: select, filter: HK, exclude-filter: \
++             '^HK-', use: [p]}]}",
++        )?;
++        assert!(super::ignored_options(&config).is_empty());
++        Ok(())
++    }
++
++    /// The group `filter`/`exclude-filter` keys reach the config structs.
++    #[test]
++    fn group_filter_options_parse() -> anyhow::Result<()> {
++        use crate::config::internal::proxy::OutboundGroupProtocol;
++        let config: Config = "proxy-groups:\n  - name: hk\n    type: select\n    \
++                              filter: HK\n    exclude-filter: '^HK-'\n    use: [p]"
++            .parse()?;
++        let Some(groups) = config.proxy_group else {
++            anyhow::bail!("proxy-groups missing");
++        };
++        let Some(group) = groups.first() else {
++            anyhow::bail!("proxy-groups empty");
++        };
++        let OutboundGroupProtocol::Select(group) = group else {
++            anyhow::bail!("expected a select group");
++        };
++        assert_eq!(group.filter.as_deref(), Some("HK"));
++        assert_eq!(group.exclude_filter.as_deref(), Some("^HK-"));
+         Ok(())
+     }
+ 
+diff --git a/clash-lib/src/config/internal/proxy.rs b/clash-lib/src/config/internal/proxy.rs
+index 3d7fd3e..8082da6 100644
+--- a/clash-lib/src/config/internal/proxy.rs
++++ b/clash-lib/src/config/internal/proxy.rs
+@@ -841,6 +841,30 @@ impl OutboundGroupProtocol {
+         }
+     }
+ 
++    /// The `filter` pattern for members from `use:`, if any.
++    pub fn filter(&self) -> Option<&str> {
++        match &self {
++            OutboundGroupProtocol::Relay(g) => g.filter.as_deref(),
++            OutboundGroupProtocol::UrlTest(g) => g.filter.as_deref(),
++            OutboundGroupProtocol::Fallback(g) => g.filter.as_deref(),
++            OutboundGroupProtocol::LoadBalance(g) => g.filter.as_deref(),
++            OutboundGroupProtocol::Smart(g) => g.filter.as_deref(),
++            OutboundGroupProtocol::Select(g) => g.filter.as_deref(),
++        }
++    }
++
++    /// The `exclude-filter` pattern for members from `use:`, if any.
++    pub fn exclude_filter(&self) -> Option<&str> {
++        match &self {
++            OutboundGroupProtocol::Relay(g) => g.exclude_filter.as_deref(),
++            OutboundGroupProtocol::UrlTest(g) => g.exclude_filter.as_deref(),
++            OutboundGroupProtocol::Fallback(g) => g.exclude_filter.as_deref(),
++            OutboundGroupProtocol::LoadBalance(g) => g.exclude_filter.as_deref(),
++            OutboundGroupProtocol::Smart(g) => g.exclude_filter.as_deref(),
++            OutboundGroupProtocol::Select(g) => g.exclude_filter.as_deref(),
++        }
++    }
++
+     pub fn icon(&self) -> Option<&String> {
+         match &self {
+             OutboundGroupProtocol::Relay(g) => g.icon.as_ref(),
+@@ -904,6 +928,11 @@ pub struct OutboundGroupRelay {
+     pub proxies: Option<Vec<String>>,
+     #[serde(rename = "use")]
+     pub use_provider: Option<Vec<String>>,
++    /// Kept members from `use:` must match this pattern.
++    pub filter: Option<String>,
++    /// Members from `use:` matching this pattern are dropped.
++    #[serde(rename = "exclude-filter")]
++    pub exclude_filter: Option<String>,
+     pub icon: Option<String>,
+     pub url: Option<String>,
+ }
+@@ -915,6 +944,11 @@ pub struct OutboundGroupUrlTest {
+     pub proxies: Option<Vec<String>>,
+     #[serde(rename = "use")]
+     pub use_provider: Option<Vec<String>>,
++    /// Kept members from `use:` must match this pattern.
++    pub filter: Option<String>,
++    /// Members from `use:` matching this pattern are dropped.
++    #[serde(rename = "exclude-filter")]
++    pub exclude_filter: Option<String>,
+ 
+     pub url: String,
+     #[serde(deserialize_with = "utils::deserialize_u64")]
+@@ -930,6 +964,11 @@ pub struct OutboundGroupFallback {
+     pub proxies: Option<Vec<String>>,
+     #[serde(rename = "use")]
+     pub use_provider: Option<Vec<String>>,
++    /// Kept members from `use:` must match this pattern.
++    pub filter: Option<String>,
++    /// Members from `use:` matching this pattern are dropped.
++    #[serde(rename = "exclude-filter")]
++    pub exclude_filter: Option<String>,
+ 
+     pub url: String,
+     #[serde(deserialize_with = "utils::deserialize_u64")]
+@@ -945,6 +984,11 @@ pub struct OutboundGroupLoadBalance {
+     pub proxies: Option<Vec<String>>,
+     #[serde(rename = "use")]
+     pub use_provider: Option<Vec<String>>,
++    /// Kept members from `use:` must match this pattern.
++    pub filter: Option<String>,
++    /// Members from `use:` matching this pattern are dropped.
++    #[serde(rename = "exclude-filter")]
++    pub exclude_filter: Option<String>,
+ 
+     pub url: String,
+     #[serde(deserialize_with = "utils::deserialize_u64")]
+@@ -977,6 +1021,11 @@ pub struct OutboundGroupSmart {
+     pub udp: Option<bool>,
+     #[serde(rename = "use")]
+     pub use_provider: Option<Vec<String>>,
++    /// Kept members from `use:` must match this pattern.
++    pub filter: Option<String>,
++    /// Members from `use:` matching this pattern are dropped.
++    #[serde(rename = "exclude-filter")]
++    pub exclude_filter: Option<String>,
+ 
+     pub lazy: Option<bool>,
+     pub icon: Option<String>,
+@@ -1012,6 +1061,11 @@ pub struct OutboundGroupSelect {
+     pub proxies: Option<Vec<String>>,
+     #[serde(rename = "use")]
+     pub use_provider: Option<Vec<String>>,
++    /// Kept members from `use:` must match this pattern.
++    pub filter: Option<String>,
++    /// Members from `use:` matching this pattern are dropped.
++    #[serde(rename = "exclude-filter")]
++    pub exclude_filter: Option<String>,
+     pub udp: Option<bool>,
+ 
+     pub url: Option<String>,
+diff --git a/clash-lib/src/proxy/group/mod.rs b/clash-lib/src/proxy/group/mod.rs
+index f0a02a8..9c9678d 100644
+--- a/clash-lib/src/proxy/group/mod.rs
++++ b/clash-lib/src/proxy/group/mod.rs
+@@ -6,7 +6,10 @@ use crate::{
+     proxy::{
+         AnyOutboundHandler, ConnectedDatagram, ConnectedStream, ConnectorType,
+         DialWithConnector, OutboundHandler, OutboundType, ProxyError,
+-        utils::{RemoteConnector, provider_helper::get_proxies_from_providers},
++        utils::{
++            RemoteConnector,
++            provider_helper::{GroupMemberFilter, get_proxies_from_providers},
++        },
+     },
+     session::{ProxyName, Session},
+ };
+@@ -29,12 +32,14 @@ pub struct Group {
+     pub icon: Option<String>,
+     pub test_url: Option<String>,
+     pub providers: Vec<ArcProxyProvider>,
++    /// The group's `filter`/`exclude-filter` for members from `use:`.
++    pub member_filter: GroupMemberFilter,
+ }
+ 
+ impl Group {
+     /// The proxies of all its providers. `touch` marks the providers as used.
+     async fn proxies(&self, touch: bool) -> Vec<AnyOutboundHandler> {
+-        get_proxies_from_providers(&self.providers, touch).await
++        get_proxies_from_providers(&self.providers, touch, &self.member_filter).await
+     }
+ }
+ 
+diff --git a/clash-lib/src/proxy/utils/provider_helper.rs b/clash-lib/src/proxy/utils/provider_helper.rs
+index 7dd9156..dd9ee3c 100644
+--- a/clash-lib/src/proxy/utils/provider_helper.rs
++++ b/clash-lib/src/proxy/utils/provider_helper.rs
+@@ -14,17 +14,51 @@ pub async fn any_provider_empty(providers: &[ArcProxyProvider]) -> bool {
+     false
+ }
+ 
++/// The group's `filter`/`exclude-filter`, applied to members from `use:` only.
++/// `from` is the index in the provider list where the `use:` providers start;
++/// the group's own `proxies:` providers before it are never filtered.
++#[derive(Debug, Default)]
++pub struct GroupMemberFilter {
++    pub from: usize,
++    pub include: Option<fancy_regex::Regex>,
++    pub exclude: Option<fancy_regex::Regex>,
++}
++
++impl GroupMemberFilter {
++    /// Whether the member `name` of the provider at `index` stays in the group.
++    pub fn keep(&self, index: usize, name: &str) -> bool {
++        if index < self.from {
++            return true;
++        }
++        // A runtime match error (backtrack limit) counts as "no match";
++        // member names are far too short to reach it in practice.
++        if let Some(include) = &self.include
++            && !include.is_match(name).unwrap_or(false)
++        {
++            return false;
++        }
++        if let Some(exclude) = &self.exclude
++            && exclude.is_match(name).unwrap_or(false)
++        {
++            return false;
++        }
++        true
++    }
++}
++
+ pub async fn get_proxies_from_providers(
+     providers: &Vec<ArcProxyProvider>,
+     touch: bool,
++    filter: &GroupMemberFilter,
+ ) -> Vec<AnyOutboundHandler> {
+     let mut proxies = vec![];
+-    for provider in providers {
++    for (index, provider) in providers.iter().enumerate() {
+         if touch {
+             provider.touch().await;
+         }
+ 
+-        proxies.append(&mut provider.proxies().await);
++        let members = provider.proxies().await;
++        proxies.extend(members.into_iter().filter(|p| filter.keep(index, p.name())));
+     }
+     // Keep the first proxy of each name.
+     let mut proxy_names = HashSet::with_capacity(proxies.len());
+@@ -41,7 +75,7 @@ pub async fn get_proxies_from_providers(
+ mod tests {
+     use std::sync::Arc;
+ 
+-    use super::get_proxies_from_providers;
++    use super::{GroupMemberFilter, get_proxies_from_providers};
+     use crate::{
+         app::remote_content_manager::{
+             ProxyHealth,
+@@ -54,35 +88,100 @@ mod tests {
+         },
+     };
+ 
++    fn provider(name: &str, proxies: Vec<AnyOutboundHandler>) -> ArcProxyProvider {
++        let hc = HealthCheck::new(
++            vec![],
++            "http://example.com".into(),
++            0,
++            false,
++            ProxyHealth::for_test(Arc::new(NoopResolver)),
++        );
++        Arc::new(PlainProvider::new(name.into(), proxies, hc).unwrap())
++    }
++
+     #[tokio::test]
+     async fn first_proxy_of_each_name_wins_in_order() {
+         let proxy = |name: &str| -> AnyOutboundHandler {
+             Arc::new(NoopOutboundHandler { name: name.into() })
+         };
+-        let provider = |name: &str, proxies| -> ArcProxyProvider {
+-            let hc = HealthCheck::new(
+-                vec![],
+-                "http://example.com".into(),
+-                0,
+-                false,
+-                ProxyHealth::for_test(Arc::new(NoopResolver)),
+-            );
+-            Arc::new(PlainProvider::new(name.into(), proxies, hc).unwrap())
+-        };
+         let a = proxy("a");
+         let providers = vec![
+             provider("p1", vec![a.clone(), proxy("b"), proxy("a")]),
+             provider("p2", vec![proxy("b"), proxy("c")]),
+         ];
+-        let names: Vec<_> = get_proxies_from_providers(&providers, false)
+-            .await
+-            .iter()
+-            .map(|p| p.name().to_owned())
+-            .collect();
++        let names: Vec<_> = get_proxies_from_providers(
++            &providers,
++            false,
++            &GroupMemberFilter::default(),
++        )
++        .await
++        .iter()
++        .map(|p| p.name().to_owned())
++        .collect();
+         assert_eq!(names, ["a", "b", "c"]);
+         assert!(Arc::ptr_eq(
+-            &get_proxies_from_providers(&providers, false).await[0],
++            &get_proxies_from_providers(
++                &providers,
++                false,
++                &GroupMemberFilter::default(),
++            )
++            .await[0],
+             &a
+         ));
+     }
++
++    /// `filter`/`exclude-filter` apply to the `use:` providers (from `from`)
++    /// only; the group's own `proxies:` provider stays untouched.
++    #[tokio::test]
++    async fn filter_keeps_only_matching_provider_members() -> anyhow::Result<()> {
++        let proxy = |name: &str| -> AnyOutboundHandler {
++            Arc::new(NoopOutboundHandler { name: name.into() })
++        };
++        let own = proxy("own");
++        let providers = vec![
++            provider("group", vec![own.clone(), proxy("HK-node")]),
++            provider("p1", vec![proxy("HK-1"), proxy("JP-1")]),
++            provider("p2", vec![proxy("HK-2"), proxy("HK-1")]),
++        ];
++        let filter = GroupMemberFilter {
++            from: 1,
++            include: Some(fancy_regex::Regex::new("^HK")?),
++            exclude: Some(fancy_regex::Regex::new("-2$")?),
++        };
++        let names: Vec<_> = get_proxies_from_providers(&providers, false, &filter)
++            .await
++            .iter()
++            .map(|p| p.name().to_owned())
++            .collect();
++        // The own provider is not filtered; HK-2 is excluded, the HK-1 dup
++        // dropped by the name dedup.
++        assert_eq!(names, ["own", "HK-node", "HK-1"]);
++        Ok(())
++    }
++
++    /// Profile filters use look-ahead (mihomo compiles them with a
++    /// backtracking engine); `regex` rejects those patterns, so this guards
++    /// the switch to `fancy-regex`.
++    #[tokio::test]
++    async fn lookahead_filter_compiles_and_filters() -> anyhow::Result<()> {
++        let proxy = |name: &str| -> AnyOutboundHandler {
++            Arc::new(NoopOutboundHandler { name: name.into() })
++        };
++        let providers = vec![provider(
++            "p1",
++            vec![proxy("HK-node"), proxy("HK-回程"), proxy("JP-1")],
++        )];
++        let filter = GroupMemberFilter {
++            from: 0,
++            include: Some(fancy_regex::Regex::new("^HK(?!.*回)")?),
++            exclude: None,
++        };
++        let names: Vec<_> = get_proxies_from_providers(&providers, false, &filter)
++            .await
++            .iter()
++            .map(|p| p.name().to_owned())
++            .collect();
++        assert_eq!(names, ["HK-node"]);
++        Ok(())
++    }
+ }

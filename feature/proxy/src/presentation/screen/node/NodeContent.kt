@@ -160,16 +160,13 @@ fun NodeSheetContent(
             displayMode = displayMode,
             groupIconLookup = groupIconLookup,
             onProxyClick = { proxyName ->
-                if (group.type == Proxy.Type.Selector) {
-                    onSelectProxy(proxyName)
-                } else if (
-                    (group.type == Proxy.Type.URLTest || group.type == Proxy.Type.Fallback) &&
-                    onForceSelectProxy != null
-                ) {
-                    val target = if (proxyName == group.fixed) "" else proxyName
-                    onForceSelectProxy(target)
-                } else {
-                    onTestDelay()
+                when {
+                    group.type == Proxy.Type.Selector -> onSelectProxy(proxyName)
+                    group.type in Proxy.Type.pinnable && onForceSelectProxy != null -> {
+                        val target = if (proxyName == group.fixed) "" else proxyName
+                        onForceSelectProxy(target)
+                    }
+                    else -> onTestDelay()
                 }
             },
             isDelayTesting = isDelayTesting,

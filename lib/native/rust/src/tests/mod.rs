@@ -3,7 +3,7 @@ use std::ffi::{CStr, CString};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::thread;
 
 use crate::compiler::normalize::normalize_root;
@@ -11,66 +11,21 @@ use crate::compiler::{
     compile_raw_request, compile_request, override_compile_raw, override_free_string,
 };
 use crate::engine;
-use crate::engine::yaml::add_yaml_tags_to_proxies_short_id;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use crate::jni::{down_scale_traffic, pack_traffic};
-use crate::model::{CompileRequest, LoadedOverride, RunMode, REQUEST_SCHEMA_VERSION};
+use crate::model::{CompileRequest, LoadedOverride, REQUEST_SCHEMA_VERSION};
 use age::secrecy::ExposeSecret;
 
-fn test_request(profile_dir: &Path, profile_path: &Path) -> CompileRequest {
+fn test_request(_profile_dir: &Path, profile_path: &Path) -> CompileRequest {
     CompileRequest {
         schema_version: REQUEST_SCHEMA_VERSION,
         profile_uuid: "test-profile".to_string(),
-        profile_dir: profile_dir.to_string_lossy().into_owned(),
         profile_path: profile_path.to_string_lossy().into_owned(),
         overrides: Vec::new(),
         output_path: String::new(),
         age_secret_key: None,
-        run_mode: RunMode::default(),
-        skip_runtime_patches: false,
-        preview: false,
+        passthrough: false,
     }
-}
-
-fn provider_path_from_runtime_home(profile_dir: &Path, file_name: &str) -> String {
-    let runtime_home = profile_dir
-        .parent()
-        .and_then(Path::parent)
-        .map(|files_dir| files_dir.join("mihomo"))
-        .unwrap_or_else(|| profile_dir.to_path_buf());
-    let provider_path = profile_dir.join("providers").join("rules").join(file_name);
-    relative_path_from(&provider_path, &runtime_home)
-        .unwrap_or(provider_path)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-fn relative_path_from(path: &Path, base: &Path) -> Option<PathBuf> {
-    use std::path::Component;
-    let path_components = path.components().collect::<Vec<_>>();
-    let base_components = base.components().collect::<Vec<_>>();
-
-    let mut common_count = 0;
-    while common_count < path_components.len()
-        && common_count < base_components.len()
-        && path_components[common_count] == base_components[common_count]
-    {
-        common_count += 1;
-    }
-    if common_count == 0 {
-        return None;
-    }
-
-    let mut result = PathBuf::new();
-    for component in &base_components[common_count..] {
-        if matches!(component, Component::Normal(_)) {
-            result.push("..");
-        }
-    }
-    for component in &path_components[common_count..] {
-        result.push(component.as_os_str());
-    }
-    Some(result)
 }
 
 fn encrypt_age(plaintext: &[u8], identity: &age::x25519::Identity) -> Vec<u8> {
@@ -111,31 +66,16 @@ fn compile_root_with_geosite_matcher(
     let request = CompileRequest {
         schema_version: REQUEST_SCHEMA_VERSION,
         profile_uuid: "test-profile".to_string(),
-        profile_dir: temp_dir.to_string_lossy().into_owned(),
         profile_path: profile_path.to_string_lossy().into_owned(),
         overrides: Vec::new(),
         output_path: String::new(),
         age_secret_key: None,
-        run_mode: RunMode::default(),
-        skip_runtime_patches: false,
-        preview: false,
+        passthrough: false,
     };
 
     let result = compile_request(request, false);
     let _ = fs::remove_dir_all(&temp_dir);
     result
-}
-
-#[test]
-fn yaml_short_id_is_tagged_as_string() {
-    let source = r#"
-proxies:
-  - name: example
-    reality-opts:
-      short-id: abc123
-"#;
-    let processed = add_yaml_tags_to_proxies_short_id(source, false);
-    assert!(processed.contains("short-id: !!str abc123"));
 }
 
 #[test]
@@ -179,7 +119,7 @@ fn compile_raw_from_yaml(source_yaml: &str) -> Result<JsonValue, String> {
 
 #[test]
 fn yaml_merge_keys_are_expanded_in_compiled_config() {
-    // Anchors supply `type`/`behavior`/`format` via `<<: *anchor`, exactly like a real profile.
+    // 锚点通过 `<<: *anchor` 提供 `type`/`behavior`/`format`，与真实配置文件完全一致。
     let source = r#"
 mode: rule
 anchors:
@@ -198,7 +138,7 @@ rule-providers:
         .and_then(JsonValue::as_array)
         .expect("proxy-groups array");
 
-    // Merge supplies `type` when the group has no explicit type.
+    // 当组未显式声明 type 时，合并提供 `type`。
     let youtube = &groups[0];
     assert_eq!(
         youtube.get("type").and_then(JsonValue::as_str),
@@ -210,7 +150,7 @@ rule-providers:
         "merge key must be expanded, not left as a literal `<<` key"
     );
 
-    // Explicit field wins over the merged value.
+    // 显式字段优先于合并值。
     let apple = &groups[1];
     assert_eq!(
         apple.get("type").and_then(JsonValue::as_str),
@@ -218,7 +158,7 @@ rule-providers:
         "explicit type must win over the merged anchor type"
     );
 
-    // Merge also applies to rule-provider mapping values.
+    // 合并同样适用于 rule-provider 的映射值。
     let provider = root
         .get("rule-providers")
         .and_then(|providers| providers.get("youtube_domain"))
@@ -497,7 +437,6 @@ fn compile_request_emits_warning_for_empty_override_file() {
     let request = CompileRequest {
         schema_version: REQUEST_SCHEMA_VERSION,
         profile_uuid: "test-profile".to_string(),
-        profile_dir: temp_dir.to_string_lossy().into_owned(),
         profile_path: profile_path.to_string_lossy().into_owned(),
         overrides: vec![crate::model::OverrideSpec {
             path: empty_override_path.to_string_lossy().into_owned(),
@@ -505,197 +444,12 @@ fn compile_request_emits_warning_for_empty_override_file() {
         }],
         output_path: String::new(),
         age_secret_key: None,
-        run_mode: RunMode::default(),
-        skip_runtime_patches: false,
-        preview: false,
+        passthrough: false,
     };
 
     let result = compile_request(request, false).expect("compile request should succeed");
     assert_eq!(result.warnings.len(), 1);
     assert!(result.warnings[0].contains("skip empty override file"));
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn compile_request_preserves_existing_provider_path() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "flycat-provider-path-test-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system time before unix epoch")
-            .as_nanos()
-    ));
-    fs::create_dir_all(&temp_dir).expect("create temp profile dir");
-
-    let profile_path = temp_dir.join("profile.yaml");
-    fs::write(
-        &profile_path,
-        r#"
-mode: rule
-rules:
-  - RULE-SET,geolocation-!cn,PROXY
-rule-providers:
-  geolocation-!cn:
-    type: http
-    url: https://example.com/geolocation-!cn.yaml
-    path: providers/rules/geolocation-!cn.yaml
-    behavior: domain
-    interval: 86400
-    format: yaml
-"#,
-    )
-    .expect("write profile yaml");
-
-    let request = test_request(&temp_dir, &profile_path);
-
-    let result = compile_request(request, false).expect("compile request should succeed");
-    let root: JsonValue = noyalib::from_str(&result.final_yaml).expect("parse final yaml");
-    let expected_path = provider_path_from_runtime_home(&temp_dir, "geolocation-!cn.yaml");
-    assert_eq!(
-        root["rule-providers"]["geolocation-!cn"]["path"].as_str(),
-        Some(expected_path.as_str())
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn compile_request_preserves_existing_dot_provider_path() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "flycat-provider-relative-test-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system time before unix epoch")
-            .as_nanos()
-    ));
-    fs::create_dir_all(&temp_dir).expect("create temp profile dir");
-
-    let profile_path = temp_dir.join("profile.yaml");
-    fs::write(
-        &profile_path,
-        r#"
-mode: rule
-rules:
-  - RULE-SET,ads_domain,REJECT
-rule-providers:
-  ads_domain:
-    type: http
-    url: https://example.com/ads_domain.mrs
-    path: ./providers/rules/ads_domain.mrs
-    behavior: domain
-    interval: 86400
-    format: mrs
-"#,
-    )
-    .expect("write profile yaml");
-
-    let request = test_request(&temp_dir, &profile_path);
-
-    let result = compile_request(request, false).expect("compile request should succeed");
-    let root: JsonValue = noyalib::from_str(&result.final_yaml).expect("parse final yaml");
-    let expected_path = provider_path_from_runtime_home(&temp_dir, "ads_domain.mrs");
-    assert_eq!(
-        root["rule-providers"]["ads_domain"]["path"].as_str(),
-        Some(expected_path.as_str())
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn compile_request_rewrites_legacy_ruleset_provider_path() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "flycat-provider-legacy-path-test-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system time before unix epoch")
-            .as_nanos()
-    ));
-    fs::create_dir_all(&temp_dir).expect("create temp profile dir");
-
-    let profile_path = temp_dir.join("profile.yaml");
-    fs::write(
-        &profile_path,
-        r#"
-mode: rule
-rules:
-  - RULE-SET,advertising,REJECT
-rule-providers:
-  advertising:
-    type: http
-    url: https://example.com/advertising.yaml
-    path: ./ruleset/advertising.yaml
-    behavior: domain
-    interval: 86400
-    format: yaml
-"#,
-    )
-    .expect("write profile yaml");
-
-    let request = test_request(&temp_dir, &profile_path);
-
-    let result = compile_request(request, false).expect("compile request should succeed");
-    let root: JsonValue = noyalib::from_str(&result.final_yaml).expect("parse final yaml");
-    let expected_path = provider_path_from_runtime_home(&temp_dir, "advertising.yaml");
-    assert_eq!(
-        root["rule-providers"]["advertising"]["path"].as_str(),
-        Some(expected_path.as_str())
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn compile_request_normalizes_absolute_provider_path_to_profile_scope() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "flycat-provider-absolute-path-test-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system time before unix epoch")
-            .as_nanos()
-    ));
-    fs::create_dir_all(&temp_dir).expect("create temp profile dir");
-
-    let provider_path = temp_dir
-        .join("providers")
-        .join("rules")
-        .join("geolocation-!cn.yaml");
-    fs::create_dir_all(provider_path.parent().expect("provider parent"))
-        .expect("create provider dir");
-    fs::write(&provider_path, "payload").expect("write provider file");
-
-    let profile_path = temp_dir.join("profile.yaml");
-    fs::write(
-        &profile_path,
-        format!(
-            r#"
-mode: rule
-rules:
-  - RULE-SET,geolocation-!cn,PROXY
-rule-providers:
-  geolocation-!cn:
-    type: http
-    url: https://example.com/geolocation-!cn.yaml
-    path: {}
-    behavior: domain
-    interval: 86400
-    format: yaml
-"#,
-            provider_path.to_string_lossy().replace('\\', "/"),
-        ),
-    )
-    .expect("write profile yaml");
-
-    let request = test_request(&temp_dir, &profile_path);
-
-    let result = compile_request(request, false).expect("compile request should succeed");
-    let root: JsonValue = noyalib::from_str(&result.final_yaml).expect("parse final yaml");
-    let expected_path = provider_path_from_runtime_home(&temp_dir, "geolocation-!cn.yaml");
-    assert_eq!(
-        root["rule-providers"]["geolocation-!cn"]["path"].as_str(),
-        Some(expected_path.as_str())
-    );
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
@@ -860,6 +614,51 @@ fn compile_request_rejects_yaml_output_for_encrypted_source() {
     assert!(error.contains("YAML output is disabled"));
     assert!(!output_path.exists());
     assert!(!override_path.with_extension("log").exists());
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn passthrough_decrypts_the_original_document_only_in_memory() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "flycat-encrypted-passthrough-test-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system time before unix epoch")
+            .as_nanos()
+    ));
+    fs::create_dir_all(&temp_dir).expect("create temp profile dir");
+
+    let identity = age::x25519::Identity::generate();
+    let source = "# preserved comment\r\ndns: {enable: false}\r\n";
+    let encrypted = encrypt_age(source.as_bytes(), &identity);
+    let profile_path = temp_dir.join("config.yaml");
+    fs::write(&profile_path, &encrypted).expect("write encrypted profile");
+    let runtime_path = temp_dir.join("runtime.yaml");
+    let request = || {
+        let mut request = test_request(&temp_dir, &profile_path);
+        request.output_path = runtime_path.to_string_lossy().into_owned();
+        request.passthrough = true;
+        request.age_secret_key = Some(identity.to_string().expose_secret().to_owned());
+        request
+    };
+
+    let result = compile_request(request(), false).expect("passthrough decrypt in memory");
+    assert_eq!(result.final_yaml, source);
+    assert!(result.warnings.is_empty());
+    assert!(
+        compile_request(request(), true).is_err(),
+        "passthrough must reject write_output"
+    );
+    assert!(!runtime_path.exists(), "passthrough must not write output");
+    assert_eq!(
+        fs::read(&profile_path).expect("reread profile"),
+        encrypted,
+        "the encrypted source must stay untouched"
+    );
+    let raw_error =
+        compile_raw_request(request()).expect_err("passthrough must not be a JSON conversion");
+    assert!(raw_error.contains("passthrough is not a JSON conversion"));
 
     let _ = fs::remove_dir_all(&temp_dir);
 }
@@ -1094,8 +893,8 @@ rules-end:
 
     let result = engine::apply_overrides(root, &overrides, false).expect("apply combined");
     let rules = rule_texts(&result.root);
-    // +rules and rules-start both prepend; rules and rules-end/append both append
-    // Final order: prepends (in document order) → replacement → appends
+    // +rules 与 rules-start 都是前插；rules 与 rules-end/append 都是后插
+    // 最终顺序：前插（按文档顺序）→ 替换 → 后插
     assert!(rules.contains(&"MATCH,REPLACED"));
     assert!(rules.contains(&"DOMAIN-SUFFIX,plus-start.example,DIRECT"));
     assert!(rules.contains(&"DOMAIN-SUFFIX,start.example,DIRECT"));

@@ -59,6 +59,10 @@ object ConnectionSnapshotCodec {
     } else {
         json.decodeFromString(ListSerializer(ConnectionInfo.serializer()), rawJson)
     }
+
+    /** 编码裸 `List<ConnectionInfo>`：空集合发送 `null`，与原生侧约定一致。 */
+    fun encodeConnectionList(connections: List<ConnectionInfo>): String =
+        if (connections.isEmpty()) "null" else json.encodeToString(ListSerializer(ConnectionInfo.serializer()), connections)
 }
 
 @Serializable

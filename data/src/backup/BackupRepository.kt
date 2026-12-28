@@ -192,6 +192,7 @@ class BackupRepository(
         ),
         networkSettings = NetworkSettingsBackup(
             runMode = networkSettings.runMode.value,
+            controlChannel = networkSettings.controlChannel.value,
             bypassPrivateNetwork = networkSettings.bypassPrivateNetwork.value,
             dnsHijack = networkSettings.dnsHijack.value,
             allowBypass = networkSettings.allowBypass.value,
@@ -214,7 +215,6 @@ class BackupRepository(
             accessControlSelectedFirst = networkSettings.accessControlSelectedFirst.value,
             accessControlShowSystemApps = networkSettings.accessControlShowSystemApps.value,
             disableAllOverride = networkSettings.disableAllOverride.value,
-            ebpfBypassCn = networkSettings.ebpfBypassCn.value,
             wifiAutomationEnabled = networkSettings.wifiAutomationEnabled.value,
             wifiAutomationRules = networkSettings.wifiAutomationRules.value,
             wifiAutomationOtherWifiAction = networkSettings.wifiAutomationOtherWifiAction.value,
@@ -376,6 +376,7 @@ class BackupRepository(
         )
         refreshAfterRawStoreClear(
             networkSettings.runMode,
+            networkSettings.controlChannel,
             networkSettings.bypassPrivateNetwork,
             networkSettings.dnsHijack,
             networkSettings.allowBypass,
@@ -399,7 +400,6 @@ class BackupRepository(
             networkSettings.accessControlSelectedFirst,
             networkSettings.accessControlShowSystemApps,
             networkSettings.disableAllOverride,
-            networkSettings.ebpfBypassCn,
             networkSettings.wifiAutomationEnabled,
             networkSettings.wifiAutomationRules,
             networkSettings.wifiAutomationOtherWifiAction,
@@ -477,6 +477,7 @@ class BackupRepository(
 
     private fun applyNetworkSettings(value: NetworkSettingsBackup) {
         networkSettings.runMode.set(value.runMode)
+        networkSettings.controlChannel.set(value.controlChannel)
         networkSettings.bypassPrivateNetwork.set(value.bypassPrivateNetwork)
         networkSettings.dnsHijack.set(value.dnsHijack)
         networkSettings.allowBypass.set(value.allowBypass)
@@ -500,7 +501,6 @@ class BackupRepository(
         networkSettings.accessControlSelectedFirst.set(value.accessControlSelectedFirst)
         networkSettings.accessControlShowSystemApps.set(value.accessControlShowSystemApps)
         networkSettings.disableAllOverride.set(value.disableAllOverride)
-        networkSettings.ebpfBypassCn.set(value.ebpfBypassCn)
         networkSettings.wifiAutomationEnabled.set(value.wifiAutomationEnabled)
         networkSettings.wifiAutomationRules.set(value.wifiAutomationRules)
         networkSettings.wifiAutomationOtherWifiAction.set(value.wifiAutomationOtherWifiAction)

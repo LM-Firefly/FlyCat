@@ -23,8 +23,12 @@ package com.github.lmfirefly.flycat.core.model.tunnel
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
-/** Geometry for the root native-TUN run mode: the core opens its own kernel device from these. */
+/** root 原生-TUN 运行模式的几何参数：内核据此打开自己的内核设备。 */
 @Serializable
 data class TunConfig(
     val ifName: String = "FlyCat",
@@ -34,16 +38,16 @@ data class TunConfig(
     val inet6Address: List<String> = listOf("fdfe:dcba:9876::1/126"),
     val dnsHijack: List<String> = listOf("any:53", "tcp://any:53"),
     val autoRoute: Boolean = true,
-    // strict-route adds FR_ACT_UNREACHABLE fallback rules that can black-hole traffic; off by default.
+    // strict-route 会加入 FR_ACT_UNREACHABLE 回退规则，可能把流量丢进黑洞；默认关闭。
     val strictRoute: Boolean = false,
-    // auto-redirect programs the iptables TCP redirect that carries app egress, so on by default.
+    // auto-redirect 配置承载应用出口的 iptables TCP 重定向，因此默认开启。
     val autoRedirect: Boolean = true,
     val includeUid: List<Int> = emptyList(),
     val excludeUid: List<Int> = emptyList(),
-    // Exclude system uids (0–9999, incl. the root core's own uid 0) or the core's egress loops back into the tun it created and no traffic passes. Grammar is mihomo's "start:end" (colon, NOT a hyphen).
+    // 排除系统 uid（0–9999，含 root 内核自身的 uid 0），否则内核出口会回环进它自己创建的 tun，流量完全不通。语法是 mihomo 的 "start:end"（冒号，不是连字符）。
     val excludeUidRange: List<String> = listOf("0:9999"),
-    // Empty = do not emit include-android-user; sing-tun then covers every Android user.
-    // A non-empty list is a hard allowlist and excludes every other user via ExcludeUID.
+    // 空 = 不输出 include-android-user；sing-tun 随后覆盖所有 Android user。
+    // 非空列表是硬白名单，经 ExcludeUID 排除其他所有 user。
     val includeAndroidUser: List<Int> = emptyList(),
     val routeAddress: List<String> = emptyList(),
     val routeExcludeAddress: List<String> = emptyList(),
@@ -52,7 +56,46 @@ data class TunConfig(
     val fakeIpRange6: String? = "fc00::/18",
     val allowIpv6: Boolean = true,
     val debugLogPath: String? = null,
-)
+) {
+    /**
+     * 为内核的 `--managed-tun <json>` 标志序列化 host 参数子集：只含 mihomo
+     * `RawTun` 键，消费侧开着 `DisallowUnknownFields`。DNS 选项
+     * （`dns-hijack`/`dns-mode`）与 `inet4-address`（本内核里不是 RawTun 字段）被
+     * 刻意省略——DNS 属于配置文件，默认地址归内核所有。
+     */
+    fun managedTunJson(): String = buildJsonObject {
+        put("enable", true)
+        put("device", ifName)
+        put("mtu", mtu)
+        put("stack", stack)
+        if (inet6Address.isNotEmpty()) {
+            put("inet6-address", buildJsonArray { inet6Address.forEach { add(it) } })
+        }
+        put("auto-route", autoRoute)
+        put("strict-route", strictRoute)
+        put("auto-redirect", autoRedirect)
+        // Tun 模式跟随真实默认路由，而不是逐 socket protect。
+        put("auto-detect-interface", true)
+        if (includeUid.isNotEmpty()) {
+            put("include-uid", buildJsonArray { includeUid.forEach { add(it) } })
+        }
+        if (excludeUid.isNotEmpty()) {
+            put("exclude-uid", buildJsonArray { excludeUid.forEach { add(it) } })
+        }
+        if (excludeUidRange.isNotEmpty()) {
+            put("exclude-uid-range", buildJsonArray { excludeUidRange.forEach { add(it) } })
+        }
+        if (includeAndroidUser.isNotEmpty()) {
+            put("include-android-user", buildJsonArray { includeAndroidUser.forEach { add(it) } })
+        }
+        if (routeAddress.isNotEmpty()) {
+            put("route-address", buildJsonArray { routeAddress.forEach { add(it) } })
+        }
+        if (routeExcludeAddress.isNotEmpty()) {
+            put("route-exclude-address", buildJsonArray { routeExcludeAddress.forEach { add(it) } })
+        }
+    }.toString()
+}
 
 @Serializable
 enum class TunDnsMode {

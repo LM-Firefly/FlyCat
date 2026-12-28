@@ -15,6 +15,7 @@ import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.util.TrafficPushHub
 import com.github.lmfirefly.flycat.runtime.api.constants.Intents
+import com.github.lmfirefly.flycat.runtime.api.contract.RuntimePhase
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimeSnapshot
 import com.github.lmfirefly.flycat.runtime.api.session.RuntimeSpec
 import com.github.lmfirefly.flycat.runtime.service.config.CoreRuntimeConfig
@@ -53,6 +54,10 @@ internal class RuntimeForegroundController(
 
     private var notificationJob: Job? = null
     private var reloadJob: Job? = null
+    private var startJob: Job? = null
+    /** TunService.onStartCommand 派发的最近 startId，供 stopSelf(startId) 精确停止（避免误杀带新启动请求的服务）。 */
+    @Volatile
+    private var lastStartId: Int = -1
     private var reason: String? = null
     private var stopRequested = false
     /** 置于 onCreate 检测到遥控器接管时。系统仍会向本实例派发 onStartCommand，此实例不得再从那里启动通知更新。 */
@@ -146,6 +151,10 @@ internal class RuntimeForegroundController(
                         this@RuntimeForegroundController.reason = reason
                         StatusProvider.markRuntimeIdle(this@RuntimeForegroundController.mode)
                         service.sendClashStopped(reason)
+                        // 会话停止即销毁本服务：残留的前台服务会让下一次启动请求只走 onStartCommand，
+                        // 跳过 onCreate 的启动序列而卡在"启动中"（YumeBox 语义：teardown 终点是 TunService 销毁）。
+                        // stopSelf(startId) 只在没有更新的启动请求时生效，避免误杀新会话。
+                        if (lastStartId >= 0) service.stopSelf(lastStartId) else service.stopSelf()
                     }
 
                     override fun onProfileLoaded(profileUuid: String) {
@@ -171,20 +180,7 @@ internal class RuntimeForegroundController(
 
             registerRuntimeReceiver()
             startupLogStore.append("$logTag service: receiver registered")
-            scope.launch(Dispatchers.IO) {
-                runCatching {
-                    startupLogStore.append("$logTag spec: create begin")
-                    val spec = specFactory(service.appContextOrSelf)
-                    startupLogStore.append("$logTag spec: create done profile=${spec.profileUuid} overrides=${spec.overrideSpecs.size}")
-                    val result = runtime.start(spec)
-                    check(result.success) { result.error ?: "$logTag runtime start failed" }
-                }.onFailure { error ->
-                    reason = error.message ?: "$logTag runtime start failed"
-                    startupLogStore.append("$logTag failed=$reason")
-                    StatusProvider.markRuntimeFailed(mode)
-                    service.stopSelf()
-                }
-            }
+            startJob = launchSessionStart()
         }.onFailure { error ->
             reason = error.message ?: "$logTag runtime start failed"
             startupLogStore.append("$logTag failed=$reason")
@@ -193,12 +189,29 @@ internal class RuntimeForegroundController(
         }
     }
 
-    fun onStartCommand() {
+    /** 创建 spec 并启动会话；失败翻转 Failed 并停止服务。onCreate 与 onStartCommand 兜底共用，保证每次启动请求必达终态。 */
+    private fun launchSessionStart(): Job = scope.launch(Dispatchers.IO) {
+        runCatching {
+            startupLogStore.append("$logTag spec: create begin")
+            val spec = specFactory(service.appContextOrSelf)
+            startupLogStore.append("$logTag spec: create done profile=${spec.profileUuid} overrides=${spec.overrideSpecs.size}")
+            val result = runtime.start(spec)
+            check(result.success) { result.error ?: "$logTag runtime start failed" }
+        }.onFailure { error ->
+            reason = error.message ?: "$logTag runtime start failed"
+            startupLogStore.append("$logTag failed=$reason")
+            StatusProvider.markRuntimeFailed(mode)
+            service.stopSelf()
+        }
+    }
+
+    fun onStartCommand(startId: Int) {
+        lastStartId = startId
         if (remoteStartRejected) {
             service.stopSelf()
             return
         }
-        if (notificationJob?.isActive != true) {
+        if (isRuntimeInitialized && notificationJob?.isActive != true) {
             notificationJob = notificationManager.startTrafficUpdate(
                 scope = scope,
                 trafficNow = runtime.telemetryTrafficNow,
@@ -209,6 +222,19 @@ internal class RuntimeForegroundController(
         // 启动器在每个启动请求前无条件标记"启动中"；对于针对已运行会话的可重入命令，这是唯一能将持久化阶段翻转回去的位置，否则它将卡在"启动中"状态。
         if (isRuntimeInitialized && runtime.snapshot().running) {
             StatusProvider.markRuntimeRunning(mode)
+            return
+        }
+        // 兜底：服务残留（会话已死/未起）时启动请求只会走到这里——补发启动序列，否则持久化的"启动中"永远无人翻转。
+        // 不以 reloadJob 为门槛：profile 变更广播触发的 reload 会与启动竞争（reload 失败只记日志），须让 start 顶上；
+        // runtime.start 内部锁会与在途 reload 串行化。
+        val snapshotPhase = if (isRuntimeInitialized) runtime.snapshot().phase else null
+        if (isRuntimeInitialized &&
+            snapshotPhase != RuntimePhase.Running &&
+            snapshotPhase != RuntimePhase.Starting &&
+            startJob?.isActive != true
+        ) {
+            startupLogStore.append("$logTag onStartCommand: session not running (phase=$snapshotPhase), start fallback")
+            startJob = launchSessionStart()
         }
     }
 
@@ -216,6 +242,8 @@ internal class RuntimeForegroundController(
         val _ = runCatching { service.unregisterReceiver(runtimeEventsReceiver) }
         reloadJob?.cancel()
         reloadJob = null
+        startJob?.cancel()
+        startJob = null
         notificationJob?.cancel()
         notificationJob = null
         notificationManager.release()

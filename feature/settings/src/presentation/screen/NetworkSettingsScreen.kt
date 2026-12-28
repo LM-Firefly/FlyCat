@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.lmfirefly.flycat.core.kernel.KernelManager
 import com.github.lmfirefly.flycat.core.model.AccessControlMode
+import com.github.lmfirefly.flycat.core.model.ControlChannel
 import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunDnsMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunStack
@@ -265,12 +266,13 @@ private fun NetworkKernelSection(viewModel: NetworkSettingsViewModel) {
     val installedCommits by viewModel.installedKernelCommits.collectAsStateWithLifecycle()
     var showCustomDialog by remember { mutableStateOf(false) }
     val restartRequired by viewModel.restartRequired.collectAsStateWithLifecycle()
+    val controlChannel by viewModel.controlChannel.state.collectAsStateWithLifecycle()
 
     Title(FlyTxt.NetworkSettings.Section.Kernel)
     Card {
         // 下拉仅展示已安装的内核（避免 index 中新 ID 和 marker 文件中旧 ID 同时出现）
         val installedIds = installedCommits.keys.sorted()
-        val allKernelIds = listOf(KernelManager.BUNDLED_ALPHA_ID) + installedIds
+        val allKernelIds = listOf(KernelManager.BUNDLED_CORE_ID) + installedIds
         val activeIndex = allKernelIds.indexOf(activeKernelId).coerceAtLeast(0)
         GlassDropdownPreference(
             title = FlyTxt.NetworkSettings.Kernel.ActiveTitle,
@@ -281,6 +283,26 @@ private fun NetworkKernelSection(viewModel: NetworkSettingsViewModel) {
             onSelected = { selectedId ->
                 if (selectedId != activeKernelId) {
                     viewModel.selectKernel(selectedId)
+                }
+            },
+        )
+        // 控制通道：IPC 优先（不支持时运行期回退 HTTP）/ 仅 HTTP（配置无 external-controller 时仍保留 IPC）
+        GlassDropdownPreference(
+            title = FlyTxt.NetworkSettings.Kernel.ControlChannelTitle,
+            options = listOf(
+                GlassDropdownOption(
+                    value = ControlChannel.IpcFirst,
+                    label = FlyTxt.NetworkSettings.Kernel.ControlChannelIpcFirst,
+                ),
+                GlassDropdownOption(
+                    value = ControlChannel.Http,
+                    label = FlyTxt.NetworkSettings.Kernel.ControlChannelHttp,
+                ),
+            ),
+            selected = controlChannel,
+            onSelected = { channel ->
+                if (channel != controlChannel) {
+                    viewModel.onControlChannelChange(channel)
                 }
             },
         )
@@ -373,21 +395,22 @@ private fun NetworkKernelSection(viewModel: NetworkSettingsViewModel) {
 
 private fun kernelLabel(id: String, commit: String? = null): String {
     val name = when (id) {
-        KernelManager.BUNDLED_ALPHA_ID -> FlyTxt.NetworkSettings.Kernel.BundledAlpha
+        KernelManager.BUNDLED_CORE_ID -> FlyTxt.NetworkSettings.Kernel.BundledAlpha
         "alpha" -> "Alpha"
         "meta" -> "Meta"
         "smart" -> "Smart"
         "ebpf" -> "eBPF"
+        "concord" -> "Concord"
         else -> id
     }
-    return if (id == KernelManager.BUNDLED_ALPHA_ID || commit.isNullOrBlank()) {
+    return if (id == KernelManager.BUNDLED_CORE_ID || commit.isNullOrBlank()) {
         name
     } else {
         "$name-${commit.take(6)}"
     }
 }
 
-// ── Reusable composables for service options pages ──
+// ── 服务选项页复用的 composable ──
 
 @Composable
 internal fun CommonTunServiceOptions(

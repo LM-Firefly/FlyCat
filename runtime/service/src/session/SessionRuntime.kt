@@ -25,17 +25,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.github.lmfirefly.flycat.core.Clash
+import com.github.lmfirefly.flycat.core.kernel.CoreProcess
 import com.github.lmfirefly.flycat.core.appContextOrSelf
 import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
+import com.github.lmfirefly.flycat.core.model.ConnectionInfo
 import com.github.lmfirefly.flycat.core.model.LogMessage
 import com.github.lmfirefly.flycat.core.model.Provider
 import com.github.lmfirefly.flycat.core.model.RuntimeRule
 import com.github.lmfirefly.flycat.core.model.proxy.Proxy
 import com.github.lmfirefly.flycat.core.model.proxy.ProxyGroup
 import com.github.lmfirefly.flycat.core.model.proxy.ProxySort
+import com.github.lmfirefly.flycat.core.model.tunnel.RunMode
 import com.github.lmfirefly.flycat.core.model.tunnel.TunnelState
 import com.github.lmfirefly.flycat.core.util.TrafficPushHub
 import com.github.lmfirefly.flycat.runtime.api.contract.RuntimeOwner
@@ -48,7 +52,6 @@ import com.github.lmfirefly.flycat.runtime.service.ServicePowerController
 import com.github.lmfirefly.flycat.runtime.service.records.SelectionDao
 import com.github.lmfirefly.flycat.runtime.service.records.SelectionRestoreExecutor
 import com.github.lmfirefly.flycat.runtime.service.session.spec.CompiledConfigPipeline
-import com.github.lmfirefly.flycat.runtime.service.session.spec.CompiledTunPackages
 import com.github.lmfirefly.flycat.runtime.service.session.spec.RuntimeLogChunk
 import com.github.lmfirefly.flycat.runtime.service.session.spec.RuntimeOperationResult
 import com.github.lmfirefly.flycat.runtime.service.session.telemetry.RuntimeStartupLogStore
@@ -58,21 +61,24 @@ import com.github.lmfirefly.flycat.runtime.service.session.telemetry.SessionRunt
 import com.github.lmfirefly.flycat.runtime.service.session.transport.RuntimeTransport
 import java.util.TimeZone
 import java.util.UUID
-import kotlin.math.min
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
-// Established runtime session seam (owner-token lifecycle + snapshot + core control); splitting
-// is tracked separately.
+// 既有的运行时会话接缝（owner token 生命周期 + 快照 + 内核控制）；进一步拆分另行跟踪。
 @Suppress("LargeClass")
 class SessionRuntime(
     private val host: RuntimeHost,
@@ -83,11 +89,17 @@ class SessionRuntime(
 ) {
     private val compiledConfigPipeline = CompiledConfigPipeline(host.context.appContextOrSelf)
     private val proxyGroupResolver = RuntimeProxyGroupResolver(compiledConfigPipeline)
+    private val rootLivenessProbe by lazy { CoreProcess.rootLivenessProbe() }
     private val lock = Mutex()
     private val snapshotLock = Any()
 
+    /** 对应 YumeBox `RuntimeCoordinator.watchVpnCore`：就绪之后子进程没有其他退出信号。 */
+    @Volatile private var livenessWatch: Job? = null
+
     @Volatile private var interruptReason: String? = null
     private var currentSpec: RuntimeSpec? = null
+    /** 最近一次交给 [RuntimeTransport.start] 的配置；重载失败时用它重新启动。 */
+    @Volatile private var activeConfig: String? = null
     @Volatile private var currentSnapshot: RuntimeSnapshot = RuntimeSnapshot(targetMode = host.mode.toRuntimeTargetMode())
     private var networkObserver: ServiceNetworkObserver? = null
     private var timeZoneReceiver: BroadcastReceiver? = null
@@ -128,7 +140,15 @@ class SessionRuntime(
         clearInterruptRequest()
         try {
             startupLog(spec, "session: reload begin")
-            reloadInternal(spec)
+            if (currentSpec == null && currentSnapshot.phase == RuntimePhase.Running) {
+                // 收养来的 root daemon（root 服务重启）：内存里没有可回滚的
+                // 上一份 spec/config，因此通过重启 daemon 来应用新配置。
+                startupLog(spec, "session: reload adopted root daemon; relaunching")
+                stopInternal(reason = null, notifyHost = false)
+                startInternal(spec)
+            } else {
+                reloadInternal(spec)
+            }
             RuntimeOperationResult(success = true)
         }
         catch (e: CancellationException) {
@@ -205,6 +225,29 @@ class SessionRuntime(
 
     fun snapshot(): RuntimeSnapshot = currentSnapshot
 
+    /**
+     * 收养一个在 root 进程重启后存活下来的 root 内核 daemon。持久化的 RootTunStateStore 已携带
+     * 用户可见的状态/配置；这里做的是让 REST controller 可被会话查询访问。
+     */
+    fun adoptRunningRoot(launchedAt: Long, passthrough: Boolean = false) {
+        currentSpec = null
+        currentSnapshot = RuntimeSnapshot(
+            owner = RuntimeOwner.RootTun,
+            phase = RuntimePhase.Running,
+            targetMode = RuntimeTargetMode.RootTun,
+            running = true,
+            profileReady = true,
+            groupsReady = true,
+            trafficReady = true,
+            configReady = true,
+            transportReady = true,
+            startedAt = launchedAt,
+            passthrough = passthrough,
+        )
+        startLogStream()
+        armLivenessWatch()
+    }
+
     fun queryTunnelState(): TunnelState = if (currentSnapshot.phase == RuntimePhase.Running) {
         Clash.queryTunnelState()
     } else {
@@ -238,6 +281,9 @@ class SessionRuntime(
         if (currentSnapshot.phase != RuntimePhase.Running) return ConnectionOverviewSnapshot()
         return Clash.queryConnectionsOverview()
     }
+
+    fun drainClosedConnections(): List<ConnectionInfo> =
+        if (currentSnapshot.phase != RuntimePhase.Running) emptyList() else Clash.drainClosedConnections()
 
     // Root 链路原样透传原生 JSON：避免服务端「解码成对象再重编码」的双重序列化，对端自行容错解码。
     fun queryConnectionsRawJson(): String = if (currentSnapshot.phase != RuntimePhase.Running) "{}" else Clash.queryConnectionsRawJson()
@@ -299,7 +345,7 @@ class SessionRuntime(
         val profileUuid = currentSnapshot.profileUuid?.let(UUID::fromString)
         return Clash.patchSelector(group, name).also { patched ->
             if (!patched) {
-                profileUuid?.let { SelectionDao.remove(it, group) }
+                // 失败时内核保持原值：保留选择记忆，避免瞬时失败抹掉旧选择。
                 return@also
             }
 
@@ -310,7 +356,7 @@ class SessionRuntime(
                 val refreshedGroup = refreshRuntimeProxyGroup(group)
                 if (refreshedGroup?.type == Proxy.Type.Selector) {
                     profileUuid?.let { SelectionDao.upsertManualSelection(it, group, name) }
-                } else {
+                } else if (refreshedGroup != null) {
                     profileUuid?.let { SelectionDao.remove(it, group) }
                 }
             }
@@ -324,7 +370,7 @@ class SessionRuntime(
             if (currentSnapshot.phase == RuntimePhase.Running || currentSnapshot.phase == RuntimePhase.Starting) {
                 val refreshedGroup = refreshRuntimeProxyGroup(group)
                 supportsPinnedSelection = refreshedGroup?.let {
-                    it.type == Proxy.Type.URLTest || it.type == Proxy.Type.Fallback
+                    it.type in Proxy.Type.pinnable
                 } == true
             }
             SelectionDao.persistForcePinnedSelection(
@@ -395,6 +441,61 @@ class SessionRuntime(
 
     fun setLogConsumerActive(active: Boolean) = telemetry.setLogConsumerActive(active)
 
+    /**
+     * 对应 YumeBox `RuntimeCoordinator.watchVpnCore`：VPN/root 子进程在就绪之后死亡时
+     * 没有其他退出信号，因此死 pid 必须让快照收敛到 Failed，而不是留下一个幻影
+     * "Running"（空分组、无法访问的仪表盘）。
+     */
+    private fun armLivenessWatch() {
+        livenessWatch?.cancel()
+        val owner = currentSnapshot.owner
+        val interval =
+            when (owner) {
+                RuntimeOwner.LocalTun -> CORE_WATCH_INTERVAL_MS
+                RuntimeOwner.RootTun -> ROOT_WATCH_INTERVAL_MS
+                else -> return
+            }
+        livenessWatch =
+            scope.launch(Dispatchers.IO) {
+                while (isActive) {
+                    delay(interval)
+                    if (currentSnapshot.phase != RuntimePhase.Running) return@launch
+                    val alive =
+                        when (currentSnapshot.owner) {
+                            RuntimeOwner.LocalTun -> CoreProcess.isLocalCoreAlive()
+                            RuntimeOwner.RootTun -> rootLivenessProbe.isAlive()
+                            else -> return@launch
+                        }
+                    if (alive) continue
+                    if (CoreProcess.isStopRequested()) {
+                        // 主动停止路径已先杀内核（停止广播稍后才到）：以干净 reason 收敛
+                        // （Idle、无弹窗），不把 core.log 尾行当成崩溃上报。
+                        convergeCoreDeath(null)
+                        return@launch
+                    }
+                    val tail = CoreProcess.coreLogTail(host.context)
+                    convergeCoreDeath(
+                        "core process exited unexpectedly" + (tail?.let { ": $it" } ?: ""),
+                    )
+                    return@launch
+                }
+            }
+    }
+
+    /** 在 [lock] 下重新检查：进行中的 reload/stop 才拥有这次状态转移，而不是监视器。 */
+    private suspend fun convergeCoreDeath(reason: String?) = lock.withLock {
+        val snapshot = currentSnapshot
+        if (snapshot.phase != RuntimePhase.Running) return@withLock
+        val alive =
+            when (snapshot.owner) {
+                RuntimeOwner.LocalTun -> CoreProcess.isLocalCoreAlive()
+                RuntimeOwner.RootTun -> rootLivenessProbe.isAlive()
+                else -> false
+            }
+        if (alive) return@withLock
+        runCatching { stopInternal(reason = reason, notifyHost = true) }
+    }
+
     private suspend fun startInternal(spec: RuntimeSpec) {
         val startedAt = System.currentTimeMillis()
         currentSpec = spec
@@ -408,20 +509,22 @@ class SessionRuntime(
                 profileReady = true,
                 startedAt = startedAt,
                 effectiveFingerprint = spec.effectiveFingerprint,
+                passthrough = spec.passthrough,
             )
         )
         host.onStarting(spec)
         ensureNotInterrupted(spec)
 
         claimCoreAndTeardownPrevious()
-        compileAndLoad(spec)
+        val config = compileAndLoad(spec)
         ensureNotInterrupted(spec)
         startObservers()
         notifyCurrentTimeZone()
         ensureNotInterrupted(spec)
 
         transport.prepare(spec)
-        transport.start(spec)
+        transport.start(spec, config)
+        activeConfig = config
         awaitProxyGroupsReady(spec)
         ensureNotInterrupted(spec)
         restoreSelections(spec)
@@ -441,15 +544,43 @@ class SessionRuntime(
                 logReady = telemetry.isLogStreaming(),
                 startedAt = startedAt,
                 effectiveFingerprint = spec.effectiveFingerprint,
+                passthrough = spec.passthrough,
             )
         }
         host.onProfileLoaded(spec.profileUuid)
         host.onStarted(spec)
         startupLog(spec, "started")
+        armLivenessWatch()
     }
 
+    /**
+     * 切换运行中的配置。编译被拒绝时正在服务的内核保持不动；启动失败则用上一份配置
+     * 重启，因此被拒绝的配置绝不会导致无人服务。只有新配置真正跑起来之后，快照才翻转到
+     * [RuntimePhase.Starting]。
+     */
     private suspend fun reloadInternal(spec: RuntimeSpec) {
-        check(currentSpec != null) { "runtime not started" }
+        val previousSpec = currentSpec ?: error("runtime not started")
+        val previousConfig = activeConfig ?: error("runtime not started")
+
+        val config = try {
+            compileAndLoad(spec)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+            // 编译被拒绝时上一份配置继续服务——除非新策略是 passthrough 而正在服务的配置
+            // 已应用了 overrides：该组合违反 disable-all-override，因此改为拆掉而不是继续保留。
+            if (spec.passthrough && !previousSpec.passthrough) {
+                withContext(NonCancellable) {
+                    rollback(
+                        previousSpec,
+                        "reload rejected under passthrough policy: ${error.message ?: error.javaClass.simpleName}",
+                    )
+                }
+            }
+            throw error
+        }
+        ensureNotInterrupted(spec)
+
         updateSnapshot {
             currentSnapshot.copy(
                 phase = RuntimePhase.Starting,
@@ -458,14 +589,36 @@ class SessionRuntime(
                 effectiveFingerprint = spec.effectiveFingerprint,
                 groupsReady = false,
                 trafficReady = false,
+                passthrough = spec.passthrough,
             )
         }
-
-        compileAndLoad(spec)
-        awaitProxyGroupsReady(spec)
-        ensureNotInterrupted(spec)
-        restoreSelections(spec)
-        currentSpec = spec
+        try {
+            transport.prepare(spec)
+            transport.start(spec, config)
+            // 子进程现在跑的是新配置：把它记录为后续 reload/rollback 起步的配对，
+            // 使被打断的 reload 绝不会把过期配置与新内核配在一起。
+            currentSpec = spec
+            activeConfig = config
+            awaitProxyGroupsReady(spec)
+            ensureNotInterrupted(spec)
+            restoreSelections(spec)
+        } catch (error: CancellationException) {
+            // 取消意味着会话正在被拆除（请求停止 / 更新的 reload 取代了本次）：
+            // 此时重启上一份内核会与拆除流程相争。
+            throw error
+        } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+            withContext(NonCancellable) {
+                if (spec.passthrough && !previousSpec.passthrough) {
+                    rollback(
+                        previousSpec,
+                        "reload failed under passthrough policy: ${error.message ?: error.javaClass.simpleName}",
+                    )
+                } else {
+                    restorePreviousAfterFailedReload(previousSpec, previousConfig)
+                }
+            }
+            throw error
+        }
         startupLog(spec, "snapshot refresh: begin")
         refreshRuntimeSnapshot()
         startupLog(spec, "snapshot refresh: done")
@@ -479,14 +632,54 @@ class SessionRuntime(
                 transportReady = true,
                 logReady = telemetry.isLogStreaming(),
                 effectiveFingerprint = spec.effectiveFingerprint,
+                passthrough = spec.passthrough,
                 lastError = null,
             )
         }
         host.onProfileLoaded(spec.profileUuid)
         startupLog(spec, "reload done")
+        armLivenessWatch()
+    }
+
+    /** 用 reload 被拒前正在服务的配置重启；失败则停留在 Failed 状态。 */
+    private suspend fun restorePreviousAfterFailedReload(previousSpec: RuntimeSpec, previousConfig: String) {
+        startupLog(previousSpec, "reload rejected; restoring previous config")
+        val restored = try {
+            transport.prepare(previousSpec)
+            transport.start(previousSpec, previousConfig)
+            awaitProxyGroupsReady(previousSpec)
+            true
+        } catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+            startupLog(previousSpec, "previous config restore failed: ${error.message}")
+            false
+        }
+        if (!restored) {
+            rollback(previousSpec, "reload failed and previous config could not be restored")
+            return
+        }
+        activeConfig = previousConfig
+        currentSpec = previousSpec
+        refreshRuntimeSnapshot()
+        updateSnapshot {
+            currentSnapshot.copy(
+                phase = RuntimePhase.Running,
+                profileUuid = previousSpec.profileUuid,
+                profileName = previousSpec.profileName,
+                profileReady = true,
+                groupsReady = queryCache.snapshot().proxyGroups.isNotEmpty(),
+                trafficReady = true,
+                configReady = true,
+                transportReady = true,
+                effectiveFingerprint = previousSpec.effectiveFingerprint,
+                passthrough = previousSpec.passthrough,
+                lastError = null,
+            )
+        }
+        startupLog(previousSpec, "previous config restored")
     }
 
     private fun stopInternal(reason: String?, notifyHost: Boolean) {
+        livenessWatch?.cancel()
         if (currentSnapshot.phase == RuntimePhase.Idle && currentSpec == null) {
             clearInterruptRequest()
             return
@@ -509,9 +702,10 @@ class SessionRuntime(
         }
         stopLogStream()
         stopObservers()
-        val _ = runCatching { transport.stop() }
+        val transportError = runCatching { transport.stop() }.exceptionOrNull()
         teardownTransportAndCore()
         currentSpec = null
+        activeConfig = null
         queryCache.clear()
         publishSnapshot(
             RuntimeSnapshot(
@@ -525,14 +719,17 @@ class SessionRuntime(
             host.onStopped(reason)
         }
         clearInterruptRequest()
+        if (transportError != null) throw transportError
     }
 
     private fun rollback(spec: RuntimeSpec, reason: String) {
+        livenessWatch?.cancel()
         stopLogStream()
         stopObservers()
         val _ = runCatching { transport.stop() }
         teardownTransportAndCore()
         currentSpec = null
+        activeConfig = null
         queryCache.clear()
         publishSnapshot(
             RuntimeSnapshot(
@@ -544,19 +741,21 @@ class SessionRuntime(
                 profileReady = false,
                 lastError = reason,
                 effectiveFingerprint = spec.effectiveFingerprint,
+                passthrough = spec.passthrough,
             )
         )
         startupLog(spec, "failed=$reason")
         host.reportFailure(reason)
     }
 
-    private suspend fun compileAndLoad(spec: RuntimeSpec) {
+    private suspend fun compileAndLoad(spec: RuntimeSpec): String? {
         ensureNotInterrupted(spec)
-        compiledConfigPipeline.compileAndLoad(spec) { message ->
+        val config = compiledConfigPipeline.compile(spec) { message ->
             startupLog(spec, message)
             ensureNotInterrupted(spec)
         }
         ensureNotInterrupted(spec)
+        return config
     }
 
     private suspend fun awaitProxyGroupsReady(spec: RuntimeSpec) {
@@ -574,24 +773,47 @@ class SessionRuntime(
             return
         }
 
-        repeat(PROXY_GROUP_READY_RETRY_COUNT) { attempt ->
-            ensureNotInterrupted(spec)
-            val names = runCatching { Clash.queryGroupNames(false) }.getOrDefault(emptyList())
-            if (names.isNotEmpty()) {
-                startupLog(
-                    spec,
-                    "runtime verify: actualGroups=${names.size} sample=${names.take(5)}",
-                )
-                return
-            }
-            if (attempt < PROXY_GROUP_READY_RETRY_COUNT - 1) {
-                startupLog(spec, "runtime verify: actualGroups=0 retry=${attempt + 1}")
-                delay(PROXY_GROUP_READY_RETRY_DELAY_MS)
-            }
-        }
-
-        ensureNotInterrupted(spec)
-        error("runtime loaded but exposed 0 proxy groups; expected=${expectedGroups.size} " + "sample=${expectedGroups.take(min(5, expectedGroups.size))}")
+        val isVpnChild = spec.runMode == RunMode.VpnService
+        var nextRootCheckAt = 0L
+        ControllerReadiness.await(
+            ensureAlive = {
+                ensureNotInterrupted(spec)
+                // controller 预热期间内核必须保持存活——死掉的内核会快速失败，
+                // 而不是等完就绪超时。VPN 子进程经其进程被监视；
+                // root daemon 经 libsu 探测，因为每次探测都要起 shell 所以做了节流。
+                if (isVpnChild) {
+                    if (!CoreProcess.isLocalCoreAlive()) {
+                        val tail = CoreProcess.coreLogTail(host.context)
+                        error("core process exited before controller became ready" + (tail?.let { " ($it)" }.orEmpty()))
+                    }
+                } else {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= nextRootCheckAt) {
+                        nextRootCheckAt = now + ROOT_LIVENESS_INTERVAL_MS
+                        if (!rootLivenessProbe.trackedAlive()) {
+                            val tail = CoreProcess.coreLogTail(host.context)
+                            error("root core exited before controller became ready" + (tail?.let { " ($it)" }.orEmpty()))
+                        }
+                    }
+                }
+            },
+            probe = {
+                val count = CoreProcess.probeGroupCount(host.context)
+                if (count <= 0) {
+                    false
+                } else {
+                    startupLog(spec, "runtime verify: actualGroups=$count")
+                    true
+                }
+            },
+            onTimeout = { lastError ->
+                val detail =
+                    "core controller unavailable during startup" +
+                        (lastError?.message?.let { ": $it" }.orEmpty()) +
+                        " (expectedGroups=${expectedGroups.size})"
+                throw IllegalStateException(detail, lastError)
+            },
+        )
     }
 
     private suspend fun readExpectedGroupNames(spec: RuntimeSpec): List<String> = runCatching {
@@ -670,15 +892,10 @@ class SessionRuntime(
     }
 
     private fun teardownCore() {
-        // The Go core is process-wide but SessionRuntime instances are per-service. During a
-        // service handover the replacement session claims ownership first; a late teardown
-        // from the outgoing session (async destroy) must not kill the live core underneath it.
+        // 内核是进程级的，而 SessionRuntime 实例是按服务创建的。服务交接时，接替的会话会先声明所有权；旧会话的延迟销毁不能把仍在运行的核杀掉。
         val owner = coreOwner
         if (owner !== this && owner != null) return
         coreOwner = null
-        // The compiled tun package lists mirror the loaded config; drop them with the core so a
-        // stale profile's lists never drive per-app routing in the next session.
-        CompiledTunPackages.clear()
         // 清除过时的流量数据，以便下一次会话的通知从零开始，而不是继承上一次会话的最后数值。
         TrafficPushHub.reset()
         val _ = runCatching { Clash.stopTun() }
@@ -781,16 +998,25 @@ class SessionRuntime(
         return when (this) {
             com.github.lmfirefly.flycat.core.model.tunnel.RunMode.VpnService -> RuntimeTargetMode.Tun
             com.github.lmfirefly.flycat.core.model.tunnel.RunMode.Tun -> RuntimeTargetMode.RootTun
-            com.github.lmfirefly.flycat.core.model.tunnel.RunMode.Ebpf -> RuntimeTargetMode.RootTun // eBPF shares root daemon path
+            com.github.lmfirefly.flycat.core.model.tunnel.RunMode.Ebpf -> RuntimeTargetMode.RootTun // eBPF 复用 root daemon 路径
         }
     }
 
     private companion object {
-        private const val PROXY_GROUP_READY_RETRY_COUNT = 10
-        private const val PROXY_GROUP_READY_RETRY_DELAY_MS = 200L
-
-        /** The session instance currently owning the process-wide Go core. */
+        /** 当前持有进程级内核的会话实例。 */
         @Volatile private var coreOwner: SessionRuntime? = null
+
+        /** Root daemon 存活探测经 libsu 起一次 shell，就绪等待期间按该间隔节流（对齐 YumeBox）。 */
+        private const val ROOT_LIVENESS_INTERVAL_MS = 300L
+
+        /** VPN child 监视节奏（YumeBox `CORE_WATCH_INTERVAL_MS`）；pid 检查开销很低。 */
+        private const val CORE_WATCH_INTERVAL_MS = 500L
+
+        /**
+         * Root daemon 监视节奏：[RootDaemonProbe.isAlive] 每次未命中都可能拉起一个 root shell，
+         * 因此持续轮询保持慢速（偏差：YumeBox 仅按需验证 root）。
+         */
+        private const val ROOT_WATCH_INTERVAL_MS = 2_000L
     }
 
     private class RuntimeInterruptedException(message: String) : CancellationException(message)

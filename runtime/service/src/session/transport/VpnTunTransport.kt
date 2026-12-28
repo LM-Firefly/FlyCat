@@ -27,100 +27,98 @@ import android.net.IpPrefix
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
-import com.github.lmfirefly.flycat.core.Clash.startHttp
-import com.github.lmfirefly.flycat.core.Clash.startTun
 import com.github.lmfirefly.flycat.core.Clash.stopHttp
 import com.github.lmfirefly.flycat.core.Clash.stopTun
+import com.github.lmfirefly.flycat.core.kernel.CoreProcess
+import com.github.lmfirefly.flycat.core.kernel.VpnTunnel
 import com.github.lmfirefly.flycat.core.util.currentAndroidUserId
-import com.github.lmfirefly.flycat.core.util.network.parseInetSocketAddress
 import com.github.lmfirefly.flycat.core.util.parseUserPackageSpec
 import com.github.lmfirefly.flycat.runtime.api.constants.Components
 import com.github.lmfirefly.flycat.runtime.api.session.RuntimeSpec
 import com.github.lmfirefly.flycat.runtime.service.R
 import com.github.lmfirefly.flycat.runtime.service.config.AccessControlMode
 import com.github.lmfirefly.flycat.runtime.service.config.ServiceStore
-import com.github.lmfirefly.flycat.runtime.service.config.SocketOwnerResolver
 import com.github.lmfirefly.flycat.runtime.service.session.telemetry.RuntimeStartupLogStore
 import com.github.lmfirefly.flycat.runtime.service.util.buildIncludedRoutesFromExcludedCidrs
 import com.github.lmfirefly.flycat.runtime.service.util.parseCIDR
 import com.github.lmfirefly.flycat.runtime.service.util.pendingIntentFlags
 import java.net.InetAddress
-import java.security.SecureRandom
 
 class VpnTunTransport(
     private val vpnService: VpnService,
     private val store: ServiceStore = ServiceStore(),
 ) : RuntimeTransport {
-    private val random = SecureRandom()
     private val startupLogStore = RuntimeStartupLogStore(vpnService, RuntimeStartupLogStore.Scope.LOCAL_TUN)
-    private val ownerResolver = SocketOwnerResolver(vpnService)
+    private val coreProcess by lazy { CoreProcess(vpnService) }
 
-    override fun start(spec: RuntimeSpec) {
+    override fun start(spec: RuntimeSpec, config: String?) {
         startupLogStore.append("LOCAL_TUN transport start: begin")
-        val device = with(vpnService.Builder()) {
-            val explicitRouteExcludes = store.tunRouteExcludeAddress.map(String::trim).filter(String::isNotEmpty)
-            val hasExplicitRouteExcludes = explicitRouteExcludes.isNotEmpty()
-            addAddress(TUN_GATEWAY, TUN_SUBNET_PREFIX)
-            if (store.allowIpv6) {
-                addAddress(TUN_GATEWAY6, TUN_SUBNET_PREFIX6)
-            }
-            configureRoutes(explicitRouteExcludes)
-            configurePerAppRouting()
-            setBlocking(false)
-            setMtu(TUN_MTU)
-            setSession("FlyCat")
-            addDnsServer(TUN_DNS)
-            if (store.allowIpv6) {
-                addDnsServer(TUN_DNS6)
-            }
-            setConfigureIntent(
-                PendingIntent.getActivity(
-                    vpnService,
-                    R.id.nf_vpn_status,
-                    Intent()
-                        .setComponent(Components.PROXY_SHEET_ACTIVITY)
-                        .addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                Intent.FLAG_ACTIVITY_NO_ANIMATION
-                        ),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
-            )
-            if (Build.VERSION.SDK_INT >= 29) {
-                setMetered(false)
-            }
-            configureHttpProxy(hasExplicitRouteExcludes)
-            if (store.allowBypass) {
-                allowBypass()
-            }
-            TunDevice(
-                fd = establish()?.detachFd() ?: error("Establish VPN rejected by system"),
-                stack = store.tunStackMode,
-                gateway = "$TUN_GATEWAY/$TUN_SUBNET_PREFIX" + if (store.allowIpv6) ",$TUN_GATEWAY6/$TUN_SUBNET_PREFIX6" else "",
-                portal = TUN_PORTAL + if (store.allowIpv6) ",$TUN_PORTAL6" else "",
-                dns = if (store.dnsHijacking) {
-                    NET_ANY
-                } else {
-                    (TUN_DNS + if (store.allowIpv6) ",$TUN_DNS6" else "")
-                },
-            )
-        }
-        startTun(
-            fd = device.fd,
-            stack = device.stack,
-            gateway = device.gateway,
-            portal = device.portal,
-            dns = device.dns,
-            markSocket = vpnService::protect,
-            querySocketOwner = ownerResolver::queryOwner,
+        val finalYaml = ensureSystemProxyPort(config ?: error("compiled config is missing"))
+        coreProcess.startVpn(
+            config = finalYaml,
+            stack = store.tunStackMode,
+            controlChannel = store.controlChannel,
+            profileDir = spec.profileDir,
+            passthrough = spec.passthrough,
+            openTunnel = {
+                val device = openTunnel(finalYaml)
+                VpnTunnel(fd = device.fd, gateway = device.gateway, dns = device.dns)
+            },
         )
         startupLogStore.append("LOCAL_TUN transport start: done")
     }
 
+    private fun openTunnel(config: String?): TunDevice = with(vpnService.Builder()) {
+        val explicitRouteExcludes = store.tunRouteExcludeAddress.map(String::trim).filter(String::isNotEmpty)
+        val hasExplicitRouteExcludes = explicitRouteExcludes.isNotEmpty()
+        addAddress(TUN_GATEWAY, TUN_SUBNET_PREFIX)
+        if (store.allowIpv6) {
+            addAddress(TUN_GATEWAY6, TUN_SUBNET_PREFIX6)
+        }
+        configureRoutes(explicitRouteExcludes)
+        configurePerAppRouting()
+        setBlocking(false)
+        setMtu(TUN_MTU)
+        setSession("FlyCat")
+        addDnsServer(TUN_DNS)
+        if (store.allowIpv6) {
+            addDnsServer(TUN_DNS6)
+        }
+        setConfigureIntent(
+            PendingIntent.getActivity(
+                vpnService,
+                R.id.nf_vpn_status,
+                Intent()
+                    .setComponent(Components.PROXY_SHEET_ACTIVITY)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    ),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        )
+        if (Build.VERSION.SDK_INT >= 29) {
+            setMetered(false)
+        }
+        configureHttpProxy(hasExplicitRouteExcludes, config)
+        if (store.allowBypass) {
+            allowBypass()
+        }
+        TunDevice(
+            fd = establish()?.detachFd() ?: error("Establish VPN rejected by system"),
+            gateway = "$TUN_GATEWAY/$TUN_SUBNET_PREFIX" + if (store.allowIpv6) ",$TUN_GATEWAY6/$TUN_SUBNET_PREFIX6" else "",
+            dns = if (store.dnsHijacking) {
+                NET_ANY
+            } else {
+                (TUN_DNS + if (store.allowIpv6) ",$TUN_DNS6" else "")
+            },
+        )
+    }
+
     /**
-     * Route table: explicit config route excludes win (native excludeRoute on API 33+, computed
-     * included routes below), then the private-network bypass list, otherwise route everything.
+     * 路由表：显式配置的路由排除优先（API 33+ 上的原生 excludeRoute，下方计算包含路由），
+     * 其次是私网旁路列表，否则路由全部流量。
      */
     private fun VpnService.Builder.configureRoutes(explicitRouteExcludes: List<String>) {
         val hasExplicitRouteExcludes = explicitRouteExcludes.isNotEmpty()
@@ -215,9 +213,13 @@ class VpnTunTransport(
         }
     }
 
-    private fun VpnService.Builder.configureHttpProxy(hasExplicitRouteExcludes: Boolean) {
+    private fun VpnService.Builder.configureHttpProxy(
+        hasExplicitRouteExcludes: Boolean,
+        config: String?,
+    ) {
         if (Build.VERSION.SDK_INT >= 29 && store.systemProxy) {
-            listenHttp()?.let {
+            val address = httpProxyPort(config.orEmpty())?.let { port -> java.net.InetSocketAddress("127.0.0.1", port) }
+            address?.let {
                 setHttpProxy(
                     ProxyInfo.buildDirectProxy(
                         it.address.hostAddress,
@@ -234,7 +236,48 @@ class VpnTunTransport(
         }
     }
 
+    /** 编译配置中内核的 HTTP 代理端口（优先 mixed-port，否则 port）。 */
+    private fun httpProxyPort(config: String): Int? =
+        portFromConfig(config, "mixed-port") ?: portFromConfig(config, "port")
+
+    /**
+     * 内核不再暴露独立的随机 HTTP 监听；系统代理使用配置文件的 mixed-port/port。
+     * 若配置文件未声明（或为 0）且用户启用了系统代理，
+     * 则选择一个空闲的回环端口并作为顶层 `mixed-port` 注入。
+     */
+    private fun ensureSystemProxyPort(config: String): String {
+        if (!store.systemProxy) return config
+        if (httpProxyPort(config) != null) return config
+        val port = runCatching {
+            java.net.ServerSocket(0, 0, java.net.InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        }.getOrNull() ?: return config
+        val lines = config.lines().toMutableList()
+        // 插入到第一个映射键之前，使 YAML 指令（%YAML/%TAG）、开头的 `---` 标记
+        // 和头部注释保持在注入的顶层键之前。
+        val insertAt = lines.indexOfFirst { line ->
+            val trimmed = line.trim()
+            trimmed.isNotEmpty() &&
+                !trimmed.startsWith("#") &&
+                !trimmed.startsWith("%") &&
+                !trimmed.startsWith("---") &&
+                !trimmed.startsWith("...")
+        }.let { if (it < 0) lines.size else it }
+        lines.add(insertAt, "mixed-port: $port")
+        return lines.joinToString("\n")
+    }
+
+    private fun portFromConfig(config: String, key: String): Int? =
+        config
+            .lineSequence()
+            .firstOrNull { it.startsWith("$key:") }
+            ?.substringAfter("$key:")
+            ?.substringBefore('#')
+            ?.trim()
+            ?.toIntOrNull()
+            ?.takeIf { it in 1..65535 }
+
     override fun stop() {
+        coreProcess.stop()
         stopHttp()
         stopTun()
     }
@@ -243,18 +286,9 @@ class VpnTunTransport(
         vpnService.setUnderlyingNetworks(null)
     }
 
-    private fun listenHttp(): java.net.InetSocketAddress? {
-        val r = { 1 + random.nextInt(199) }
-        val listenAt = "127.${r()}.${r()}.${r()}:0"
-        val address = startHttp(listenAt)
-        return address?.let(::parseInetSocketAddress)
-    }
-
     private data class TunDevice(
         val fd: Int,
-        val stack: String,
         val gateway: String,
-        val portal: String,
         val dns: String,
     )
 

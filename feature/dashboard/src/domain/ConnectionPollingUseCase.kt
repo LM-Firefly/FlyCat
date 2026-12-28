@@ -21,13 +21,10 @@
 
 package com.github.lmfirefly.flycat.feature.dashboard.domain
 
-import com.github.lmfirefly.flycat.core.bridge.Bridge
 import com.github.lmfirefly.flycat.core.contract.AppIdentityReader
 import com.github.lmfirefly.flycat.core.contract.ConnectionRepository
 import com.github.lmfirefly.flycat.core.model.ConnectionInfo
-import com.github.lmfirefly.flycat.core.model.ConnectionOverviewSnapshot
 import com.github.lmfirefly.flycat.core.model.ConnectionSnapshot
-import com.github.lmfirefly.flycat.core.model.ConnectionSnapshotCodec
 import com.github.lmfirefly.flycat.core.util.ConnectionHistoryManager
 import com.github.lmfirefly.flycat.core.util.ProxyChainResolver
 import com.github.lmfirefly.flycat.core.util.format.formatBytes
@@ -35,8 +32,8 @@ import com.github.lmfirefly.flycat.core.util.format.formatSpeed
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * Encapsulates connection polling strategy, snapshot merging, speed computation,
- * and connection filtering/formatting logic extracted from ConnectionViewModel.
+ * 封装从 ConnectionViewModel 抽取的连接轮询策略、快照合并、速度计算
+ * 以及连接过滤/格式化逻辑。
  */
 class ConnectionPollingUseCase(
     private val connectionRepository: ConnectionRepository,
@@ -50,47 +47,24 @@ class ConnectionPollingUseCase(
         private const val POLL_SLOW_THRESHOLD = 200
     }
 
-    // ── Snapshot caching state ────────────────────────────────────────────────
-    private var lastConnectionGeneration = 0L
+    // ── 快照缓存状态 ────────────────────────────────────────────────────────
     private val connectionDetailsById = LinkedHashMap<String, ConnectionInfo>()
-    private var needsFullSnapshot = true
 
-    /** Reset all cached state (call when stopping polling). */
+    /** 重置所有缓存状态（停止轮询时调用）。 */
     fun resetCache() {
         connectionDetailsById.clear()
-        needsFullSnapshot = true
-        lastConnectionGeneration = 0L
     }
 
-    /** Mark that a full snapshot is needed on next poll. */
-    fun markNeedsFullSnapshot() {
-        needsFullSnapshot = true
-    }
-
-    // ── Polling strategy ──────────────────────────────────────────────────────
+    // ── 轮询策略 ──────────────────────────────────────────────────────────────
 
     /**
-     * Query the next connection snapshot using a smart polling strategy:
-     * - Full snapshot on first poll or after reset
-     * - Incremental overview merge when connections joined/left (generation change)
-     * - Reuse cached snapshot when no structural change
+     * 查询下一个连接快照。进程外内核通过 REST 控制器访问，该控制器没有
+     * 连接代际或按 id 的端点，因此每次轮询都读取完整的 `/connections` 快照。
      */
-    suspend fun queryPollingSnapshot(currentSnapshot: ConnectionSnapshot?): ConnectionSnapshot {
-        if (needsFullSnapshot) {
-            return queryAndCacheFullSnapshot()
-        }
+    suspend fun queryPollingSnapshot(currentSnapshot: ConnectionSnapshot?): ConnectionSnapshot =
+        queryAndCacheFullSnapshot()
 
-        val generation = runCatching { Bridge.nativeQueryConnectionGeneration() }.getOrDefault(0L)
-        if (generation == lastConnectionGeneration) {
-            return currentSnapshot ?: return queryAndCacheFullSnapshot()
-        }
-        lastConnectionGeneration = generation
-
-        val overview = connectionRepository.queryConnectionsOverview()
-        return mergeOverviewSnapshot(overview) ?: queryAndCacheFullSnapshot()
-    }
-
-    /** Compute the adaptive polling interval based on active connection count. */
+    /** 根据活跃连接数计算自适应轮询间隔。 */
     fun computePollIntervalMs(activeConnectionCount: Int): Long = when {
         activeConnectionCount <= 0 -> POLL_INTERVAL_SLOW_MS
         activeConnectionCount <= POLL_MEDIUM_THRESHOLD -> POLL_INTERVAL_FAST_MS
@@ -98,7 +72,7 @@ class ConnectionPollingUseCase(
         else -> POLL_INTERVAL_SLOW_MS
     }
 
-    /** Compute per-connection speed deltas between current and previous snapshots. */
+    /** 计算当前与上一快照之间每连接的速度增量。 */
     fun computeSpeedDeltas(
         currentConnections: List<ConnectionInfo>,
         previousConnections: List<ConnectionInfo>,
@@ -113,10 +87,10 @@ class ConnectionPollingUseCase(
         }
     }
 
-    // ── Connection filtering & formatting ─────────────────────────────────────
+    // ── 连接过滤与格式化 ─────────────────────────────────────────────────────
 
     /**
-     * Filter, sort, and format connections into UI-ready card items.
+     * 过滤、排序并将连接格式化为可直接用于 UI 的卡片项。
      */
     fun buildFilteredConnections(
         connections: List<ConnectionInfo>,
@@ -172,46 +146,12 @@ class ConnectionPollingUseCase(
         }
     }
 
-    // ── Internal helpers ──────────────────────────────────────────────────────
+    // ── 内部辅助方法 ──────────────────────────────────────────────────────────
 
     private suspend fun queryAndCacheFullSnapshot(): ConnectionSnapshot {
         val snapshot = connectionRepository.queryConnections()
         cacheConnectionDetails(snapshot.connections)
-        needsFullSnapshot = false
         return snapshot
-    }
-
-    private fun mergeOverviewSnapshot(overview: ConnectionOverviewSnapshot): ConnectionSnapshot? {
-        val activeIds = overview.connections.mapTo(linkedSetOf()) { it.id }
-
-        // 仅对新出现的连接 id 走定向 by-id 查询来水合，
-        // 而不必每来一个新连接就重解码整张连接列表的 JSON。
-        val unknownIds = overview.connections.mapNotNull { overviewConn ->
-            overviewConn.id.takeUnless { connectionDetailsById.containsKey(it) }
-        }
-        if (unknownIds.isNotEmpty()) {
-            val hydrated = runCatching {
-                ConnectionSnapshotCodec.decodeConnectionList(
-                    Bridge.nativeQueryConnectionsByIds(unknownIds.joinToString("\n")),
-                )
-            }.getOrDefault(emptyList())
-            // 没有任何返回（旧内核无 by-id 导出）：退回做一次全量快照。
-            if (hydrated.isEmpty()) return null
-            hydrated.forEach { connectionDetailsById[it.id] = it }
-        }
-
-        val mergedConnections = ArrayList<ConnectionInfo>(overview.connections.size)
-        for (connection in overview.connections) {
-            val detail = connectionDetailsById[connection.id] ?: continue
-            mergedConnections += detail.copy(upload = connection.upload, download = connection.download)
-        }
-        connectionDetailsById.keys.retainAll(activeIds)
-        return ConnectionSnapshot(
-            downloadTotal = overview.downloadTotal,
-            uploadTotal = overview.uploadTotal,
-            connections = mergedConnections,
-            memory = overview.memory,
-        )
     }
 
     private fun cacheConnectionDetails(connections: List<ConnectionInfo>) {
@@ -221,7 +161,7 @@ class ConnectionPollingUseCase(
     }
 }
 
-// ── Data classes for domain layer ────────────────────────────────────────────
+// ── 领域层数据类 ────────────────────────────────────────────────────────────
 
 enum class ConnectionSortMode(val defaultAscending: Boolean) {
     Time(defaultAscending = false),
@@ -246,7 +186,7 @@ data class ConnectionCardData(
     val uploadText: String,
 )
 
-// ── Shared formatting utilities ──────────────────────────────────────────────
+// ── 共享格式化工具 ──────────────────────────────────────────────────────────
 
 private fun connectionDisplayTarget(connection: ConnectionInfo): String {
     val metadata = connection.metadata

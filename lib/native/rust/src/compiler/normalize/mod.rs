@@ -1,16 +1,23 @@
-//! Converts the compiled JSON tree into the YAML document handed to the core.
+//! 把编译后的 JSON 树转换为交给内核的 YAML 文档。
 //!
-//! Beyond the type mapping this fixes the key order: fields the schema knows about are emitted in
-//! the documented order, everything else follows in map order.
+//! 除类型映射外，这里还修正键顺序：schema 已知的字段按文档顺序输出，
+//! 其余按映射顺序跟随。
 //!
-//! The tree is consumed rather than borrowed — strings move into the YAML document instead of
-//! being cloned, which for a large subscription saves one full copy of the config.
+//! 树是被消费而非借用 —— 字符串移动进 YAML 文档而不是被克隆，
+//! 对大订阅来说可省去一整份配置拷贝。
 
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use noyalib::{Mapping as YamlMapping, Value as YamlValue};
 
 use crate::compiler::schema::ordered_keys;
 use crate::model::SchemaId;
+
+/// 把编译后的 JSON 树转换为交给内核的 YAML 文档：先输出 schema 顺序的 JSON，
+/// 再走 Go marshal 路径（与内核一致的 YAML emitter、精确的数字拼写）。
+pub fn encode_root(root: JsonValue) -> Result<String, String> {
+    let ordered = serde_json::to_string(&normalize_root(root)).map_err(|err| err.to_string())?;
+    crate::engine::yaml::stringify_json_to_yaml_string(&ordered)
+}
 
 pub fn normalize_root(value: JsonValue) -> YamlValue {
     normalize_object_with_schema(value, SchemaId::Root)
@@ -23,8 +30,8 @@ fn normalize_object_with_schema(value: JsonValue, schema: SchemaId) -> YamlValue
     };
 
     let mut mapping = YamlMapping::new();
-    // Pulling schema keys out first leaves exactly the unknown keys behind, so the tail loop needs
-    // no membership test against the schema list.
+    // 先把 schema 键取出，剩下的就恰好是未知键，因此尾部循环无需
+    // 对 schema 列表做成员检测。
     for key in ordered_keys(schema) {
         if let Some(field_value) = object.remove(*key) {
             mapping.insert(
@@ -34,7 +41,7 @@ fn normalize_object_with_schema(value: JsonValue, schema: SchemaId) -> YamlValue
         }
     }
 
-    // serde_json's default Map is already key-ordered.
+    // serde_json 默认的 Map 本身就按键有序。
     for (key, field_value) in object {
         mapping.insert(key, normalize_generic_value(field_value));
     }

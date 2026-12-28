@@ -1,9 +1,7 @@
-//! Config schema: field behavior, default values, and key ordering.
+//! 配置 schema：字段行为与键顺序。
 
 pub mod behavior;
-pub mod defaults;
 pub mod order;
 
 pub use behavior::field_behavior;
-pub use defaults::{DEFAULT_FAKE_IP_FILTER, DEFAULT_FAKE_IP_RANGE, DEFAULT_NAME_SERVERS};
 pub use order::ordered_keys;

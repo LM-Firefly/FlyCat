@@ -262,28 +262,33 @@ fun AppLogScreen(navigator: Navigator) {
                 secondLine = FlyTxt.Log.Empty.StartRecordingHint,
             )
         } else {
+            // 固定快照：items(count) 与 key/content 必须读同一列表，避免 FileObserver 刷新收缩后按旧 index 取元素越界。
+            val appSnapshot = appFiles
+            val crashSnapshot = crashFiles
             ScreenLazyColumn(
                 scrollBehavior = scrollBehavior,
                 innerPadding = innerPadding,
                 topPadding = 20.dp,
             ) {
-                if (appFiles.isNotEmpty()) {
+                if (appSnapshot.isNotEmpty()) {
                     item { Title(FlyTxt.Log.App.SectionApp) }
-                    items(appFiles.size, key = { idx -> "app_${appFiles[idx].name}" }) { index ->
+                    items(appSnapshot.size, key = { idx -> "app_${appSnapshot.getOrNull(idx)?.name ?: idx}" }) { index ->
+                        val fileInfo = appSnapshot.getOrNull(index) ?: return@items
                         LogFileItem(
-                            fileInfo = appFiles[index],
+                            fileInfo = fileInfo,
                             index = index,
-                            onClick = { navigator.push(Route.LogDetail(fileName = appFiles[index].name)) },
+                            onClick = { navigator.push(Route.LogDetail(fileName = fileInfo.name)) },
                         )
                     }
                 }
-                if (crashFiles.isNotEmpty()) {
+                if (crashSnapshot.isNotEmpty()) {
                     item { Title(FlyTxt.Log.App.SectionCrash) }
-                    items(crashFiles.size, key = { idx -> "crash_${crashFiles[idx].name}" }) { index ->
+                    items(crashSnapshot.size, key = { idx -> "crash_${crashSnapshot.getOrNull(idx)?.name ?: idx}" }) { index ->
+                        val fileInfo = crashSnapshot.getOrNull(index) ?: return@items
                         LogFileItem(
-                            fileInfo = crashFiles[index],
+                            fileInfo = fileInfo,
                             index = index,
-                            onClick = { navigator.push(Route.LogDetail(fileName = crashFiles[index].name)) },
+                            onClick = { navigator.push(Route.LogDetail(fileName = fileInfo.name)) },
                         )
                     }
                 }
@@ -404,8 +409,14 @@ fun LogDetailScreen(
             isLoading -> { CenteredText(firstLine = FlyTxt.Log.Detail.Loading, secondLine = "") }
             logEntries.isEmpty() -> { CenteredText(firstLine = if (isCurrentFileRecording) FlyTxt.Log.Detail.WaitingLog else FlyTxt.Log.Detail.LogEmpty, secondLine = if (isCurrentFileRecording) { FlyTxt.Log.Detail.WillShowWhenGenerated } else { FlyTxt.Log.Detail.NoLogContent }) }
             else -> {
+                // 固定快照：增量刷新可能在 Lazy 仍按旧 count 调度时收缩列表，key/content 禁止再读可变 state。
+                val entries = logEntries
+                val keys = logEntryKeys
                 ScreenLazyColumn(scrollBehavior = scrollBehavior, innerPadding = innerPadding, topPadding = 20.dp) {
-                    items(logEntries.size, key = { index -> logEntryKeys[index] }) { index -> LogEntryCard(entry = logEntries[index], index = index, isNewEntry = isCurrentFileRecording && index < 3) }
+                    items(entries.size, key = { index -> keys.getOrElse(index) { "missing_$index" } }) { index ->
+                        val entry = entries.getOrNull(index) ?: return@items
+                        LogEntryCard(entry = entry, index = index, isNewEntry = isCurrentFileRecording && index < 3)
+                    }
                 }
             }
         }
