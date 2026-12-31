@@ -95,6 +95,7 @@ import top.yukonga.miuix.kmp.glass.glass
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.getRoundedCorner
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -164,6 +165,11 @@ object MainBottomBarDefaults {
     val HorizontalPadding = UiDp.dp64
     val TopPadding = UiDp.dp6
     val FloatingReservedHeight = UiDp.dp68
+    /** 与 miuix `NavigationBarInsets.floatingNavigationBarMinimumBottomPadding` 对齐的底栏圆角间隙常数。 */
+    val CornerGapRatio = 0.38f
+    val CornerGapMin = 12.dp
+    val CornerGapMax = 28.dp
+    val CornerGapFallback = 21.dp
     val PagerAnimationSpec: AnimationSpec<Float> = spring(
         stiffness = Spring.StiffnessMediumLow,
         visibilityThreshold = Int.VisibilityThreshold.toFloat(),
@@ -206,9 +212,25 @@ private fun FloatingBottomBarContent(isVisible: Boolean = true, backdrop: Backdr
     val dark = isDarkTheme()
     val texture = LocalBlurTheme.current.texture
     // 胶囊高度由图标＋文字撑大（heightIn(min) 只是下限），玻璃必须与之同高，否则库描边/阴影会在玻璃下方漏出一圈。
-    // 库节点高度 = 胶囊 + 底部内边距；底部内边距是 miuix internal 的 max(24dp, navBars∪cutout∪caption 底部 inset)（NavigationBarInsets），此处等价重算后剥掉。
+    // 库节点高度 = 胶囊 + 底部内边距。rc07 起库底 padding 为 max(圆角推导 min gap, inset)，不再是固定 24.dp：
+    // 见 miuix NavigationBarInsets.floatingNavigationBarMinimumBottomPadding（0.38×圆角，钳制 12..28dp，未知回退 21dp）。
+    // 此处等价复刻后剥掉，保证自绘玻璃与 GlassNavigationBar glassPanel 同高，避免双层边缘。
     val density = LocalDensity.current
-    val bottomBarBottomPadPx = with(density) { maxOf(24.dp.roundToPx(), WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.captionBar).getBottom(this)) }
+    val screenCornerRadius = getRoundedCorner()
+    val navBottomMinGapPx = with(density) {
+        val minGap = if (screenCornerRadius <= 0.dp) {
+            MainBottomBarDefaults.CornerGapFallback
+        } else {
+            (screenCornerRadius * MainBottomBarDefaults.CornerGapRatio).coerceIn(
+                MainBottomBarDefaults.CornerGapMin,
+                MainBottomBarDefaults.CornerGapMax,
+            )
+        }
+        minGap.roundToPx()
+    }
+    val bottomBarBottomPadPx = with(density) {
+        maxOf(navBottomMinGapPx, WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.captionBar).getBottom(this))
+    }
     var capsuleHeightPx by remember { mutableIntStateOf(with(density) { UiDp.dp48.roundToPx() }) }
     // 显隐过渡镜像库内 showScale（同 spec/同触发），玻璃胶囊与内容同步收缩淡出模糊。
     val showScale = remember { Animatable(if (bottomBarVisible) 1f else GlassMotion.NAV_HIDE_SCALE) }

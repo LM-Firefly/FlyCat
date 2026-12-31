@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Reset
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.SearchBoxClear
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /**
@@ -55,5 +55,5 @@ object MiuixSymbol {
     val Reset: ImageVector by lazy { MiuixIcons.Symbol.Reset.toImageVector(weight = StrokeWeight) }
     val Search: ImageVector by lazy { MiuixIcons.Symbol.Search.toImageVector(weight = StrokeWeight) }
     val SearchBoxClear: ImageVector by lazy { MiuixIcons.Symbol.SearchBoxClear.toImageVector(weight = StrokeWeight) }
-    val Sort1: ImageVector by lazy { MiuixIcons.Symbol.Sort1.toImageVector(weight = StrokeWeight) }
+    val Sort: ImageVector by lazy { MiuixIcons.Symbol.Sort.toImageVector(weight = StrokeWeight) }
 }

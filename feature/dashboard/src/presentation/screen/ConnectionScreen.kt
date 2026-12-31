@@ -203,7 +203,7 @@ fun ConnectionScreen(navigator: Navigator) {
                     GlassTopActionPill(
                         actions = listOf(
                             GlassTopAction(
-                                icon = MiuixSymbol.Sort1,
+                                icon = MiuixSymbol.Sort,
                                 contentDescription = FlyTxt.Connection.SortBy.trimEnd(':', '：'),
                                 onClick = { showSortPopup = true },
                                 anchor = sortMenuAnchor,
@@ -212,7 +212,7 @@ fun ConnectionScreen(navigator: Navigator) {
                                         show = showSortPopup,
                                         onDismissRequest = { showSortPopup = false },
                                         anchor = sortMenuAnchor,
-                                        anchorContent = { GlassTopActionAnchorIcon(MiuixSymbol.Sort1) },
+                                        anchorContent = { GlassTopActionAnchorIcon(MiuixSymbol.Sort) },
                                         entries = remember(state.sortBy, state.sortAscending) {
                                             listOf(
                                                 DropdownEntry(
