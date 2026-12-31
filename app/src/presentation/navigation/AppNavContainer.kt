@@ -87,6 +87,7 @@ import com.github.lmfirefly.flycat.presentation.component.navigation.LocalNaviga
 import com.github.lmfirefly.flycat.presentation.screen.MainScreen
 import com.github.lmfirefly.flycat.presentation.theme.AnimationSpecs
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.LocalWallpaperLuminance
 import com.github.lmfirefly.flycat.presentation.util.rememberWindowLayoutMode
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -278,7 +279,11 @@ fun AppNavContainer(component: AppNavigationComponent) {
     val shaderSupported = isRuntimeShaderSupported()
     val wallpaperBackdrop = rememberLayerBackdrop()
     val glassBackdrop = if (appBackground.enabled && shaderSupported) wallpaperBackdrop else null
-    CompositionLocalProvider(LocalAppBackground provides appBackground, LocalGlassBackdrop provides glassBackdrop) {
+    CompositionLocalProvider(
+        LocalAppBackground provides appBackground,
+        LocalGlassBackdrop provides glassBackdrop,
+        LocalWallpaperLuminance provides appBackground.wallpaperLuminance.value,
+    ) {
         // 全局 toast 对话框宿主：miuix 弹出层注册进 Scaffold 持有的 dialogStates 渲染。
         // 宿主 Scaffold 作为父容器包住壁纸与导航内容——根 Surface 的 TopAppBarInputTracker 指针节点默认不与兄弟共享命中测试，全屏兄弟覆盖会截胡整棵子树的触控。
         // 置于壁纸提供域内使玻璃面板/按钮生效。

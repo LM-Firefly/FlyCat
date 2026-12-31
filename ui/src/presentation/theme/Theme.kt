@@ -72,6 +72,13 @@ fun FlyTheme(
             invertOnPrimaryColors = invertOnPrimaryColors,
         )
     }
+    // 成对亮/暗色板：玻璃面按壁纸亮度整套翻转 on-color（glassOnColors）时取对侧档。
+    val pairedSchemes = remember(themeSeedColorArgb, invertOnPrimaryColors) {
+        PairedColorSchemes(
+            light = colorSchemeFromSeed(colorFromArgb(themeSeedColorArgb), isDark = false, invertOnPrimaryColors = invertOnPrimaryColors),
+            dark = colorSchemeFromSeed(colorFromArgb(themeSeedColorArgb), isDark = true, invertOnPrimaryColors = invertOnPrimaryColors),
+        )
+    }
 
     val deviceTilt = rememberDisplayRelativeDeviceTilt()
     CompositionLocalProvider(
@@ -81,6 +88,7 @@ fun FlyTheme(
         LocalOpacity provides opacity,
         LocalAppColors provides appColors,
         LocalDeviceTilt provides deviceTilt,
+        LocalPairedColorSchemes provides pairedSchemes,
     ) {
         MiuixTheme(colors = colorScheme) { content() }
     }

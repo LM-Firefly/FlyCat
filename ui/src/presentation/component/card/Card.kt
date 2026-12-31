@@ -25,6 +25,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.github.lmfirefly.flycat.presentation.theme.LocalBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
+import com.github.lmfirefly.flycat.presentation.theme.glassOnColors
 import com.github.lmfirefly.flycat.presentation.theme.horizontalPadding
 import com.github.lmfirefly.flycat.presentation.theme.themeCardCornerRadius
 import com.github.lmfirefly.flycat.presentation.theme.isDarkTheme
@@ -49,6 +51,7 @@ import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 
 /**
  * 全局列表卡片外壳。
@@ -87,7 +90,10 @@ fun Card(
         insideMargin = insideMargin,
         colors = if (glassEnabled) CardDefaults.defaultColors(color = Color.Transparent) else colors,
     ) {
-        content()
+        // 玻璃卡面内容按渲染明暗取整套 on-color，未显式着色的子内容走 LocalContentColor。
+        CompositionLocalProvider(LocalContentColor provides glassOnColors().onSurface) {
+            content()
+        }
     }
 }
 

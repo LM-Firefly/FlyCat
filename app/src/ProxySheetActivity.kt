@@ -51,6 +51,7 @@ import com.github.lmfirefly.flycat.presentation.component.background.LocalAppBac
 import com.github.lmfirefly.flycat.presentation.theme.FlyTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalBlurTheme
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.LocalWallpaperLuminance
 import com.github.lmfirefly.flycat.presentation.theme.ProvideAndroidPlatformTheme
 import com.github.lmfirefly.flycat.presentation.theme.UiDp
 import com.github.lmfirefly.flycat.presentation.theme.parseBlurTheme
@@ -87,7 +88,12 @@ class ProxySheetActivity : ComponentActivity() {
                     var sheetTopPx by remember { mutableStateOf<Float?>(null) }
                     var rootHeightPx by remember { mutableStateOf(0) }
                     val glassBackdrop = if (appBackground.enabled && shaderSupported) wallpaperBackdrop else null
-                    CompositionLocalProvider(LocalAppBackground provides appBackground, LocalGlassBackdrop provides glassBackdrop, LocalBlurTheme provides parseBlurTheme(blurThemeJson)) {
+                    CompositionLocalProvider(
+                        LocalAppBackground provides appBackground,
+                        LocalGlassBackdrop provides glassBackdrop,
+                        LocalWallpaperLuminance provides appBackground.wallpaperLuminance.value,
+                        LocalBlurTheme provides parseBlurTheme(blurThemeJson),
+                    ) {
                         Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootHeightPx = it.size.height }) {
                             if (appBackground.enabled && shaderSupported) {
                                 // 壁纸衬层只录制、不上屏（单层视觉）：弹窗玻璃的模糊采样本身已是不透明的壁纸影像，可视衬层只会与玻璃叠成双重背景，且甩动时衬层的圆角裁剪滞后于弹窗会拖出悬空磨砂带。

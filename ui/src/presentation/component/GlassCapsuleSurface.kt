@@ -23,6 +23,7 @@ package com.github.lmfirefly.flycat.presentation.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
+import com.github.lmfirefly.flycat.presentation.theme.glassOnColors
 import com.github.lmfirefly.flycat.presentation.theme.isDarkTheme
 import com.github.lmfirefly.flycat.presentation.theme.themeGlassStyle
 import com.kyant.shapes.Capsule
@@ -42,6 +44,7 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.edgeStroke
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -75,6 +78,11 @@ fun GlassCapsuleSurface(cornerRadius: Dp, modifier: Modifier = Modifier, fallbac
                 } else { Modifier.background(fallbackColor, capsuleShape).edgeStroke(shape = capsuleShape, stroke = GlassTopAppBarDefaults.buttonStroke()) },
             ),
         )
-        Box(modifier = Modifier.clip(capsuleShape).then(if (anchor != null) Modifier.glassPopupAnchorContent(anchor) else Modifier), content = { content() })
+        Box(modifier = Modifier.clip(capsuleShape).then(if (anchor != null) Modifier.glassPopupAnchorContent(anchor) else Modifier)) {
+            // 胶囊内文字/图标按玻璃渲染明暗取整套 on-color。
+            CompositionLocalProvider(LocalContentColor provides glassOnColors().onSurface) {
+                content()
+            }
+        }
     }
 }

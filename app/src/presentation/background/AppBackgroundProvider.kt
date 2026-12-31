@@ -38,8 +38,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +73,7 @@ import com.github.lmfirefly.flycat.presentation.component.misc.resolveWallpaperM
 import com.github.lmfirefly.flycat.presentation.component.misc.wallpaperCacheKey
 import com.github.lmfirefly.flycat.presentation.component.misc.wallpaperImageRequest
 import com.github.lmfirefly.flycat.presentation.theme.LocalBlurTheme
+import com.github.lmfirefly.flycat.presentation.theme.averageLuminance
 import com.github.lmfirefly.flycat.presentation.theme.blurBlendToken
 import com.github.lmfirefly.flycat.presentation.theme.isDarkTheme
 import com.github.panpf.sketch.PainterState
@@ -86,23 +90,40 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 把背景设置解析为注入 `GlassScaffold` 的 [AppBackgroundSpec]：关闭 / OS2、OS3 动态渐变 / 自定义图片 / 系统壁纸。
  *  各类背景统一覆盖一层渐进模糊（「壁纸模糊强度」页的配置，见 [progressiveBackgroundSpec]）。
- *  [wallpaperBiasX]/[wallpaperBiasY] 为壁纸的显示范围偏置（裁剪屏「应用」保存的取景）。 */
+ *  [wallpaperBiasX]/[wallpaperBiasY] 为壁纸的显示范围偏置（裁剪屏「应用」保存的取景）。
+ *  壁纸类背景的 [AppBackgroundSpec.wallpaperLuminance] 在位图就绪后写入；渐变/关闭保持 null。 */
 @Composable
-fun rememberAppBackgroundSpec(style: AppBackgroundStyle, wallpaperUri: String, wallpaperBiasX: Float = 0f, wallpaperBiasY: Float = 0f): AppBackgroundSpec = when (style) {
-    AppBackgroundStyle.Off -> remember { AppBackgroundSpec(enabled = false) }
-    AppBackgroundStyle.DynamicGradientOs2 -> remember { progressiveBackgroundSpec(isOs3 = false) }
-    AppBackgroundStyle.DynamicGradientOs3 -> remember { progressiveBackgroundSpec(isOs3 = true) }
-    AppBackgroundStyle.Wallpaper -> if (wallpaperUri.isBlank()) { remember { progressiveBackgroundSpec(isOs3 = true) } } else {
-        remember(wallpaperUri, wallpaperBiasX, wallpaperBiasY) { progressiveBackgroundSpec(wallpaperUri = wallpaperUri, wallpaperBiasX = wallpaperBiasX, wallpaperBiasY = wallpaperBiasY) }
+fun rememberAppBackgroundSpec(style: AppBackgroundStyle, wallpaperUri: String, wallpaperBiasX: Float = 0f, wallpaperBiasY: Float = 0f): AppBackgroundSpec {
+    // 样式/URI 变更时换新状态，避免旧壁纸亮度残留到渐变/关闭档。
+    val wallpaperLuminance = remember(style, wallpaperUri) { mutableStateOf<Float?>(null) }
+    return when (style) {
+        AppBackgroundStyle.Off -> remember(wallpaperLuminance) { AppBackgroundSpec(enabled = false, wallpaperLuminance = wallpaperLuminance) }
+        AppBackgroundStyle.DynamicGradientOs2 -> remember(wallpaperLuminance) { progressiveBackgroundSpec(isOs3 = false, wallpaperLuminance = wallpaperLuminance) }
+        AppBackgroundStyle.DynamicGradientOs3 -> remember(wallpaperLuminance) { progressiveBackgroundSpec(isOs3 = true, wallpaperLuminance = wallpaperLuminance) }
+        AppBackgroundStyle.Wallpaper -> if (wallpaperUri.isBlank()) {
+            remember(wallpaperLuminance) { progressiveBackgroundSpec(isOs3 = true, wallpaperLuminance = wallpaperLuminance) }
+        } else {
+            remember(wallpaperUri, wallpaperBiasX, wallpaperBiasY, wallpaperLuminance) {
+                progressiveBackgroundSpec(wallpaperUri = wallpaperUri, wallpaperBiasX = wallpaperBiasX, wallpaperBiasY = wallpaperBiasY, wallpaperLuminance = wallpaperLuminance)
+            }
+        }
+        AppBackgroundStyle.SystemWallpaper -> remember(wallpaperLuminance) { progressiveBackgroundSpec(systemWallpaper = true, wallpaperLuminance = wallpaperLuminance) }
     }
-    AppBackgroundStyle.SystemWallpaper -> remember { progressiveBackgroundSpec(systemWallpaper = true) }
 }
 
 /**
  * 全局背景 + 渐进模糊层：[com.github.lmfirefly.flycat.core.model.BlurThemeSettings.ProgressiveBlurStyle]（「壁纸模糊强度」设置页）作用于 OS2/OS3 动态渐变与自定义图片/系统壁纸——背景先录进捕获层，再按方向/混色/半径/噪点/梯度覆盖一层渐进模糊（随主题页实时变化）。
  * 渐进层合入壁纸录制层，玻璃采样与所见一致。动态渐变的动画开关遵循主题 Foreground Blur 组的 Dynamic Background。
+ * 壁纸位图就绪后向 [wallpaperLuminance] 写入网格采样平均亮度，供玻璃 on-color 自适应。
  */
-private fun progressiveBackgroundSpec(isOs3: Boolean = true, wallpaperUri: String? = null, wallpaperBiasX: Float = 0f, wallpaperBiasY: Float = 0f, systemWallpaper: Boolean = false): AppBackgroundSpec = AppBackgroundSpec(enabled = true) { bgModifier ->
+private fun progressiveBackgroundSpec(
+    isOs3: Boolean = true,
+    wallpaperUri: String? = null,
+    wallpaperBiasX: Float = 0f,
+    wallpaperBiasY: Float = 0f,
+    systemWallpaper: Boolean = false,
+    wallpaperLuminance: MutableState<Float?> = mutableStateOf(null),
+): AppBackgroundSpec = AppBackgroundSpec(enabled = true, wallpaperLuminance = wallpaperLuminance) { bgModifier ->
     val blurTheme = LocalBlurTheme.current
     val progressive = blurTheme.progressive
     val dark = isDarkTheme()
@@ -118,9 +139,13 @@ private fun progressiveBackgroundSpec(isOs3: Boolean = true, wallpaperUri: Strin
         }
         base.copy(startFraction = progressive.start, endFraction = progressive.end, curve = progressive.curve)
     }
+    // 位图就绪后一次性网格采样平均亮度，供玻璃 on-color 自适应。
     Box(modifier = Modifier.fillMaxSize().then(bgModifier)) {
         Box(modifier = Modifier.fillMaxSize().layerBackdrop(capture)) {
             if (systemWallpaperBitmap != null) {
+                LaunchedEffect(systemWallpaperBitmap) {
+                    wallpaperLuminance.value = systemWallpaperBitmap.averageLuminance()
+                }
                 Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface))
                 Image(
                     painter = remember(systemWallpaperBitmap) { BitmapPainter(systemWallpaperBitmap) },
@@ -164,6 +189,9 @@ private fun progressiveBackgroundSpec(isOs3: Boolean = true, wallpaperUri: Strin
                 }
                 Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface))
                 if (cachedBitmap != null) {
+                    LaunchedEffect(cachedBitmap) {
+                        wallpaperLuminance.value = cachedBitmap.averageLuminance()
+                    }
                     Image(
                         painter = remember(cachedBitmap) { BitmapPainter(cachedBitmap) },
                         contentDescription = null,
