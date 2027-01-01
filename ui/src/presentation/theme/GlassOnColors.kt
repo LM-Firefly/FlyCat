@@ -97,3 +97,14 @@ fun glassOnColors(): Colors {
     val paired = LocalPairedColorSchemes.current ?: return MiuixTheme.colorScheme
     return if (glassSurfaceIsDark()) paired.dark else paired.light
 }
+
+/**
+ * 玻璃宿主导航域的主题提供：把 [glassOnColors] 整套色板交给 [MiuixTheme]，
+ * 使既有 `colorScheme.onSurface` / `onSurfaceVariantSummary` 等调用点无需逐页改写即可随玻璃明暗翻转。
+ * 无壁纸玻璃、或亮度与主题档一致时，[glassOnColors] 等价当前主题，行为与未包裹相同。
+ * 须放在 `LocalWallpaperLuminance` / `LocalGlassBackdrop` / `LocalPairedColorSchemes` 提供域内。
+ */
+@Composable
+fun ProvideGlassAdaptiveTheme(content: @Composable () -> Unit) {
+    MiuixTheme(colors = glassOnColors(), content = content)
+}

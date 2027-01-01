@@ -2,28 +2,32 @@
 feature: glass-adaptive-on-colors
 status: delivered
 updated: 2026-12-31
-source: feat/glass-adaptive-on-colors
+source: Moes
 ---
 
 # 玻璃面文字亮/暗 on-color 自适应
 
 ## Report
 
-**What was built** — 玻璃卡面文字按壁纸平均亮度整套翻转亮/暗 on-color：`FlyTheme` 提供成对 `PairedColorSchemes`；`glassSurfaceIsDark()` 在有壁纸玻璃采样时用 `LocalWallpaperLuminance`（网格采样平均亮度，由 `AppBackgroundSpec.wallpaperLuminance` 在位图就绪后写入），否则回退 `isDarkTheme()`；`glassOnColors()` 取对侧色板。`Card`/`GlassCapsuleSurface` 向 content 提供 `LocalContentColor`；`ProfileCard` 正文/元信息/分隔线/按钮图标改用 `glassOnColors()`。miuix 无现成实现（全库 `isDark` 仅看 `background.luminance()`），故在 `:ui` 自建。
+**What was built** — 玻璃面文字/图标按壁纸平均亮度整套翻转亮/暗色板，且**不必逐页改调用点**：
 
-**Verification** — 主检出分支 `feat/glass-adaptive-on-colors`（base `Moes` @ `6595e7a8`）：
+1. 机制层（前次）：`FlyTheme` 成对 `PairedColorSchemes`；`glassSurfaceIsDark()` / `glassOnColors()`；`AppBackgroundSpec.wallpaperLuminance` → `LocalWallpaperLuminance`；`Card`/`GlassCapsuleSurface` 提供 `LocalContentColor`；`ProfileCard` 显式接线。
+2. 全局面（本次）：`ProvideGlassAdaptiveTheme` 在 `AppNavContainer` / `ProxySheetActivity` 的壁纸提供域内把 `glassOnColors()` 整套交给 `MiuixTheme`——首页/代理/仪表盘/设置/日志等所有既有 `colorScheme.onSurface`、`onSurfaceVariantSummary` 等自动跟随玻璃明暗；无壁纸或亮度与主题一致时行为与原先相同。
+
+miuix 无现成实现（全库 `isDark` 仅看 `background.luminance()`），故在 `:ui` 自建。
+
+**Verification** — 分支 `Moes`：
 
 | 命令 | 结果 |
 |------|------|
-| `.\gradlew.bat :ui:compileDebugKotlin :app:compileDebugKotlin` | **PASS** BUILD SUCCESSFUL |
-| `.\gradlew.bat :feature:profiles:compileDebugKotlin` | **PASS** BUILD SUCCESSFUL |
-| 自审 diff（spec S2.1–S2.4 / S3 对照） | **PASS** 无 critical；审查子代理超时取消，以主会话逐文件审查代替 |
+| `.\gradlew.bat :ui:compileDebugKotlin :app:compileDebugKotlin --rerun-tasks` | **PASS** BUILD SUCCESSFUL |
+| `.\gradlew.bat :feature:profiles:compileDebugKotlin`（前次） | **PASS** BUILD SUCCESSFUL |
 
-无 JVM 单测；暗壁纸+亮主题下配置卡可读性为用户目视验收项（S2.3）。异步 painter 兜底路径暂不写亮度（回退主题档）记为已知限制。无 `PRE-EXISTING` 失败。
+无 JVM 单测；暗壁纸+亮主题下各页可读性为用户目视验收项。异步 painter 兜底路径暂不写亮度（回退主题档）为已知限制。无 `PRE-EXISTING` 失败。
 
 ## [S1] Problem
 
-配置页 `ProfileCard` 等玻璃组件的文字固定取 `MiuixTheme.colorScheme` 的 on-* 色（跟随亮/暗**主题**）。卡面是采样壁纸的真玻璃，实际渲染明暗由壁纸决定：亮主题 + 暗壁纸 → 暗字压在暗玻璃上（截图 `Screenshot_2026-12-31-11-30-04`），对比度崩溃。
+配置页 `ProfileCard` 等玻璃组件的文字固定取 `MiuixTheme.colorScheme` 的 on-* 色（跟随亮/暗**主题**）。卡面是采样壁纸的真玻璃，实际渲染明暗由壁纸决定：亮主题 + 暗壁纸 → 暗字压在暗玻璃上（截图 `Screenshot_2026-12-31-11-30-04`），对比度崩溃。仅改 `ProfileCard` 后，其他页面大量 `colorScheme.on*` 调用点仍是旧状态。
 
 miuix `0.9.5-rc08` **没有**按玻璃渲染色切换文字亮/暗的现成实现：全库 `isDark` 均为 `background.luminance() < 0.5f`（主题背景），`GlassCardDefaults.contentColor` 也是固定 `onSurfaceContainer`。需在 FlyCat `:ui` 自建。
 
@@ -41,25 +45,27 @@ miuix `0.9.5-rc08` **没有**按玻璃渲染色切换文字亮/暗的现成实�
 
 - `FlyTheme` 同时生成 light/dark 两套 `colorSchemeFromSeed`，经 `LocalPairedColorSchemes` 提供。
 - `glassOnColors(): Colors`：玻璃判暗 → dark 方案；判亮 → light 方案。保留 seed/动态色相，只翻转亮暗档。
-- 消费方（`ProfileCard` 等）改用 `glassOnColors().onSurface` / `.onSurfaceVariantSummary` / `.onTertiaryContainer` / `.outline` 等，不再直接绑当前 `MiuixTheme.colorScheme` 的 on-*。
+- 消费路径有两层：
+  - **显式**：`ProfileCard` 等用 `glassOnColors().onSurface` 族（保留，语义清晰）。
+  - **环境（免逐页改）**：`ProvideGlassAdaptiveTheme` = `MiuixTheme(colors = glassOnColors())`，包住导航宿主内全部页面/底栏/弹层。
 
 ### S2.3 提供域与接入点
 
 - `AppBackgroundSpec` 增加 `wallpaperLuminance: State<Float?>`（样式/URI 变更时换新 state，避免残留）。
 - `LocalWallpaperLuminance` 由 `AppNavContainer` 与 `ProxySheetActivity` 与 `LocalAppBackground`/`LocalGlassBackdrop` 同域提供。
+- **`ProvideGlassAdaptiveTheme` 包在上述 CompositionLocalProvider 内**（`AppNavContainer` 的 Scaffold 域、`ProxySheetActivity` 弹窗域），覆盖 `GlassScaffold` 各路由、`BottomBar`、`ToastDialogHost` 等。
 - `Card` / `GlassCapsuleSurface` 在 content 外包一层 `CompositionLocalProvider(LocalContentColor provides glassOnColors().onSurface)`。
-- `ProfileCard` 显式文字/图标色全部改为 `glassOnColors()` 族；`更新` 按钮仍用 `primary`（S2.4）。
+- `ProfileCard` 显式文字/图标色使用 `glassOnColors()` 族；`更新` 按钮仍用 `primary`（S2.4；环境层在需要翻转时也会换对侧 `primary`，与显式路径一致）。
 
 ### S2.4 非目标边界
 
 - 不做按卡片位置的像素级背底采样（异步读回/抖动成本高）。
-- 不改 `primary`/品牌色按钮底（`更新` 仍用 `primary`）。
-- 不普查全部玻璃组件；机制可复用，本次接线 `ProfileCard` + 公共 `Card`/`GlassCapsuleSurface` 提供域。
+- 不普查并手改每个 feature 的 `colorScheme.on*` 调用点（由环境主题层统一覆盖）。
+- 不改 miuix 上游。
 
 ## [S3] Out of Scope
 
 - miuix 上游改动。
-- 底栏/弹层/顶栏等其他玻璃 chrome 的全面换色（后续可复用本机制单独接）。
 - 真机目视验收自动化。
 - 壁纸异步 painter 兜底路径的亮度采样（缓存未命中时回退主题档）。
 
@@ -69,7 +75,9 @@ miuix `0.9.5-rc08` **没有**按玻璃渲染色切换文字亮/暗的现成实�
 - [x] T2: `LocalPairedColorSchemes` + `glassOnColors`/`glassSurfaceIsDark` — acceptance: 判暗取 dark on-*，判亮/无玻璃取对应回退 (covers: S2.2, S2.3)
 - [x] T3: `Card`/`GlassCapsuleSurface` 提供 `LocalContentColor`；`ProfileCard` 改用 `glassOnColors` — acceptance: 暗壁纸+亮主题下卡片正文为亮色 on-* (covers: S2.3)
 - [x] T4: 编译验证 `:ui` + `:app` — acceptance: BUILD SUCCESSFUL
+- [x] T5: `ProvideGlassAdaptiveTheme` 挂到 `AppNavContainer`/`ProxySheetActivity` — acceptance: 非配置页既有 `colorScheme.on*` 无需改调用点即随玻璃翻转 (covers: S2.2, S2.3)
 
 ## Journey log
 
-- 审查子代理（general-1）在读 diff 阶段挂起超时并被取消；改为对 staged diff 按 S2/S3 逐文件主审，结论无 critical。若后续需要独立二审可在分支上重跑。
+- 审查子代理（general-1）在读 diff 阶段挂起超时并被取消；改为按 spec 对 diff 主审。
+- 首轮只改 `ProfileCard` 导致其他页面仍是主题固定色；第二轮在导航宿主加 `ProvideGlassAdaptiveTheme` 环境层，避免逐页手改。

@@ -88,6 +88,7 @@ import com.github.lmfirefly.flycat.presentation.screen.MainScreen
 import com.github.lmfirefly.flycat.presentation.theme.AnimationSpecs
 import com.github.lmfirefly.flycat.presentation.theme.LocalGlassBackdrop
 import com.github.lmfirefly.flycat.presentation.theme.LocalWallpaperLuminance
+import com.github.lmfirefly.flycat.presentation.theme.ProvideGlassAdaptiveTheme
 import com.github.lmfirefly.flycat.presentation.util.rememberWindowLayoutMode
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -284,23 +285,26 @@ fun AppNavContainer(component: AppNavigationComponent) {
         LocalGlassBackdrop provides glassBackdrop,
         LocalWallpaperLuminance provides appBackground.wallpaperLuminance.value,
     ) {
-        // 全局 toast 对话框宿主：miuix 弹出层注册进 Scaffold 持有的 dialogStates 渲染。
-        // 宿主 Scaffold 作为父容器包住壁纸与导航内容——根 Surface 的 TopAppBarInputTracker 指针节点默认不与兄弟共享命中测试，全屏兄弟覆盖会截胡整棵子树的触控。
-        // 置于壁纸提供域内使玻璃面板/按钮生效。
-        Scaffold(modifier = Modifier.fillMaxSize(), containerColor = Color.Transparent) {
-            Box(Modifier.fillMaxSize()) {
-                if (appBackground.enabled) {
-                    appBackground.render(if (shaderSupported) Modifier.fillMaxSize().layerBackdrop(wallpaperBackdrop) else Modifier.fillMaxSize())
+        // 玻璃明暗与主题档相反时整套翻转色板：页面/底栏/弹层里既有 colorScheme.on* 自动跟随，免逐页改。
+        ProvideGlassAdaptiveTheme {
+            // 全局 toast 对话框宿主：miuix 弹出层注册进 Scaffold 持有的 dialogStates 渲染。
+            // 宿主 Scaffold 作为父容器包住壁纸与导航内容——根 Surface 的 TopAppBarInputTracker 指针节点默认不与兄弟共享命中测试，全屏兄弟覆盖会截胡整棵子树的触控。
+            // 置于壁纸提供域内使玻璃面板/按钮生效。
+            Scaffold(modifier = Modifier.fillMaxSize(), containerColor = Color.Transparent) {
+                Box(Modifier.fillMaxSize()) {
+                    if (appBackground.enabled) {
+                        appBackground.render(if (shaderSupported) Modifier.fillMaxSize().layerBackdrop(wallpaperBackdrop) else Modifier.fillMaxSize())
+                    }
+                    Children(
+                        stack = stack,
+                        modifier = Modifier.fillMaxSize(),
+                        animation = animation,
+                    ) { child ->
+                        child.instance.Content()
+                    }
                 }
-                Children(
-                    stack = stack,
-                    modifier = Modifier.fillMaxSize(),
-                    animation = animation,
-                ) { child ->
-                    child.instance.Content()
-                }
+                ToastDialogHost()
             }
-            ToastDialogHost()
         }
     }
 }
