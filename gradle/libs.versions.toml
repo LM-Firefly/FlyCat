@@ -62,7 +62,7 @@ smaliDexlib2 = "3.0.10"
 soraEditor = "0.24.7"
 spotless = "8.12.0"
 timber = "5.0.1"
-versionCatalogUpdate = "1.1.2"
+versionCatalogUpdate = "1.1.3"
 workRuntime = "2.12.0"
 xz = "1.13"
 
