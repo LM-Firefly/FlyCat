@@ -1,6 +1,6 @@
 ---
 feature: yumebox-config-override-port
-status: in-progress
+status: delivered
 updated: 2026-12-27
 source: Moes
 ---
@@ -18,9 +18,9 @@ YumeBox 于 2026-12-26 落地 11 个 android 提交的配置/覆写重构
 单 .so 构建。FlyCat 与之平行演化，当前存在系统性偏差：解析用 noyalib/serde + Kotlin
 snakeyaml（与内核类型语义不一致，且残留行式 short-id 扫描器）；`disableAllOverride`
 只跳过 runtime patch、仍重新序列化（非字节级 passthrough），且
-GlobalUaOverride/preview/系统端口拼接不受门控；编译器仍含 `patch/static_runtime.rs`；
+GlobalUaOverride/preview/系统端口拼接不受门控；编译器仍含 `patch/runtime.rs`；
 覆写过滤逻辑在管线/仓库间重复。另：`libc++_shared.so` 是旁载 `libconcord.so`
-时代（`59d8b14e`）的遗物，实证已无任何消费方（见 S2.6）。
+时代的遗物，实证已无任何消费方（见 S2.6）。
 
 参照基准：`D:\firefly\Documents\Github\YumeYucca\YumeBox` Moe @ `c6f307b6`
 （终态契约已逐项提取，实现时以该仓文件为准）。
@@ -169,7 +169,7 @@ GlobalUaOverride/preview/系统端口拼接不受门控；编译器仍含 `patch
 - 内核商店四核实测无依赖：concord arm64+armeabi、meow arm64、clash arm64 的
   `libmihomocore.so` DT_NEEDED 均无 `libc++_shared.so`（boringssl 静态链入）；
 - 无 `System.loadLibrary("c++_shared")`；YumeBox 从未打包过它；
-- 系 `59d8b14e`（旁载 `libconcord.so`）时代遗物。
+- 系旁载 `libconcord.so` 时代的遗物。
 
 **移除点**：
 1. `scripts/native/rust_builder.py`：删 `copy_cpp_runtime` 及 `ABI_TO_NDK_LIB_DIR`

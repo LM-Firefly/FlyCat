@@ -2,7 +2,7 @@
 feature: ci-concord-channel
 status: delivered
 updated: 2026-12-30
-source: ci/concord-channel
+source: Moes
 ---
 
 # CI Concord 通道（内置 concord 内核的完整编译分支）
@@ -12,8 +12,8 @@ source: ci/concord-channel
 **What was built** — `ci-channel.yml` 新增 `concord` 完整通道（11 个作业：geo、4×native ABI、
 bundle、APK±extension、prepare-publish±extension、publish-release），发布到 `Concord`
 标签（prerelease、`FlyCat-concord*` 资产前缀，`delete_existing_release` 清理悬空旧 tag）；
-`reusable-build-native-abi.yml` 构建步骤按 `kernel_channel` 分支——mihomo 通道保持
-`--go --rust --shell --compat`（与原命令逐字相同），concord/clash-rs/meow-rs 通道改走
+`reusable-build-native-abi.yml` 构建步骤按 `kernel_channel` 分支——mihomo 通道走
+`--go --rust --shell --compat`（原命令为 `--go --rust`），concord/clash-rs/meow-rs 通道改走
 `--runtime <id> --rust --shell --compat`（AdapterBuilder 产出同形 `libmihomocore.so`）。
 
 **Verification** — `npx js-yaml` 解析两个 workflow → PASS；js-yaml 作业图检查 → PASS
@@ -66,8 +66,9 @@ bundle、APK±extension、prepare-publish±extension、publish-release），发�
 
 ### [S2.2] `reusable-build-native-abi.yml`：按 kernel_channel 选择构建目标
 
-现有构建步骤写死 `kotlin scripts/native-build.main.kts --go --rust --shell --compat`，
-其中 `--go` 产出 mihomo 适配器 `libmihomocore.so`。concord 通道需要的是
+现有构建步骤写死 `kotlin scripts/native-build.main.kts --go --rust`；mihomo 路径
+（`--go` 产出 mihomo 适配器 `libmihomocore.so`）为 `--go --rust --shell --compat`。
+concord 通道需要的是
 `--runtime concord`（`AdapterBuilder` 产出同名 `libmihomocore.so`，Shell ABI v3）。
 
 改动：构建步骤按 `inputs.kernel_channel` 分支——
@@ -89,7 +90,7 @@ _bindgen_ty_1`（arm64 恰好 N=1 侥幸通过）。根因：boring-sys build �
 `ERR_LIB_SSL:`（无空格）失败即回退 `_bindgen_ty_1`，而 bindgen 实际写出
 `ERR_LIB_SSL : _bindgen_ty_N`（N 随 ABI 变）。修复：Sync kernel 后新增条件步骤
 （`kernel_channel == concord || meow-rs`，对齐 Kernel-Builder）——在**适配器目录**
-`cargo fetch`（对齐构建解析的 lock 版本 5.7.2）后跑既有 `scripts/boring_sys_fix.py`
+`cargo fetch`（对齐构建解析的 lock 版本 5.7.2）后跑 `scripts/boring_sys_fix.py`
 （幂等 patch registry 源码）。clash-rs 不含此条件：其依赖树无 boring-sys，跑脚本会因
 找不到源而失败。
 
@@ -112,8 +113,9 @@ _bindgen_ty_1`（arm64 恰好 N=1 侥幸通过）。根因：boring-sys build �
 ## Tasks
 
 - [x] T1: `reusable-build-native-abi.yml` 构建步骤按 `kernel_channel` 分支选择
-      `--go` 或 `--runtime <id>` — acceptance: 语法合法；alpha 路径命令与现状逐字
-      相同；concord 路径为 `--runtime concord --rust --shell --compat`（covers: S2.2）
+      `--go` 或 `--runtime <id>` — acceptance: 语法合法；alpha 路径为
+      `--go --rust --shell --compat`（原 `--go --rust` 补 `--shell --compat`）；
+      concord 路径为 `--runtime concord --rust --shell --compat`（covers: S2.2）
 - [x] T2: `ci-channel.yml` 新增 concord 全链路 11 个作业（geo、4×native、bundle、
       2×APK、2×prepare-publish、publish-release）— acceptance: 作业图与 smart 对称，
       命名契约符合 S2.1 表格，needs 依赖无环（covers: S2.1）
@@ -122,9 +124,9 @@ _bindgen_ty_1`（arm64 恰好 N=1 侥幸通过）。根因：boring-sys build �
 
 ## Journey log
 
-- 2026-12-30：CI run `52737345563`（Moes `7d0e99c4`）concord 通道 4 个 native 作业
-  3 个失败（E0432 `_bindgen_ty_1`，arm64 侥幸过）。`scripts/boring_sys_fix.py` 本就在
-  仓库但零调用——修复 = `reusable-build-native-abi.yml` 补调用步骤；修法与时机
+- 2026-12-30：CI run `52737345563`（Moes 分支）concord 通道 4 个 native 作业
+  3 个失败（E0432 `_bindgen_ty_1`，arm64 侥幸过）。`scripts/boring_sys_fix.py` 本组
+  早轮已写但零调用——修复 = `reusable-build-native-abi.yml` 补调用步骤；修法与时机
   （适配器目录 fetch）照抄 Kernel-Builder 已验证方案（run `51960262036` 全绿）。
   教训：旧提交 `cec157f9` 的 concord 通道经验（boring-sys fix、fetch 目录对齐）
   在统一重构后仍然有效，接通道时要一并找回。

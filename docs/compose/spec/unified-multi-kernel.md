@@ -101,7 +101,7 @@ clash-rs/meow-rs 一并纳入，移除 in-process Concord，`LM-Firefly/Kernel-B
 - 删除：`core/src/core/concord/{ConcordRuntime,ConcordClashEngine}.kt`、
   `core/src/core/bridge/ConcordBridge.kt`（含 `TunInterface` 若仅此使用）、
   `lib/native/rust/src/jni/concord.rs` 及 `liboverride` 内 concord 会话代码。
-- `Clash` 门面：`ClashEngines.current` 固定为 `MihomoClashEngine`（REST +
+- `Clash` 门面：`Clash.backend` 固定为 `MihomoClashEngine`（REST +
   Rust 编译），删除引擎分发；`MihomoClashEngine` 保持上一轮的 REST 后端。
 - 删除 Concord 专属用量台账：`Clash.takeUsage/ackUsage/stopUsage` 及
   `AppTrafficStatisticsCollector` 的 ledger 方法、`CoreDiModules` 的
@@ -185,14 +185,13 @@ clash-rs/meow-rs 一并纳入，移除 in-process Concord，`LM-Firefly/Kernel-B
 
 - `app/build.gradle.kts`：删除 Concord 通道特例（`kernelLibraryName` 分支、
   Concord 版本戳强校验、`KERNEL_KIND` buildConfigField）；内置内核恒为
-  mihomo `libmihomocore.so`。`BuildConfigHolder.bundledKernelKind` 保留默认
-  `"mihomo"`（`App.kt` 不再注入通道值）。
+  mihomo `libmihomocore.so`。类型默认 `"mihomo"`（`App.kt` 不再注入通道值）。
 - `BuildSoPayloadTask`：BOOTSTRAP 仍为 `libcompat.so`+`libmihomo.so`（原始
   ELF）；压缩载荷只含 `libmihomocore.so` 等；删除一切 `libconcord` 引用。
 - CI（`.github/workflows/reusable-*`）与产物自检同步去掉 libconcord、
   按 runtime 语义核对 `libmihomocore.so`。
 - `feature/settings` 的内核列表 UI：仅在编译/语义需要处适配
-  （`bundledKernelKind == KIND_CONCORD` 分支删除）；不重做界面。
+  （`KIND_CONCORD` 特判分支删除）；不重做界面。
 
 ## [S3] Out of Scope
 

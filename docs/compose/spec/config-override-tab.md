@@ -31,7 +31,7 @@ source: Moes
   - tab 1 渲染覆写内容（S2.2 的嵌入模式）。
   - 页级切换：两个 tab 各自保留现有页壳（TopBar、滚动状态、GlassScaffold），用 `Crossfade` 或直接分支渲染切换；不引入 YumeBox 的横向 `ScrollingTabPager` 滑动分页（FlyCat 无该组件，segmented tab 更贴现有风格）。
 - 模块边界（AGENTS.md）：`feature/profiles` 与 `feature/override` 互不依赖；聚合只发生在 app 层。覆写 ViewModel 由 app 层 `koinInject<OverrideConfigViewModel>()` 获取（`app/src/presentation/navigation/OverrideNavigation.kt` 已有同款先例）。
-- **[amendment 2026-12-28] tab 行位置**：tab 行不得位于页面 TopBar（标题「配置」/「覆写配置」）之上；改为经 `tabRow: (@Composable () -> Unit)? = null` slot 下传到两个页面，渲染在 `GlassScaffold` content 首行（`padding(top = innerPadding.top)` 紧贴 TopBar 下方），内容区 top padding 让位给 tab 行（`innerPadding.copy(top = 小间距)`）。`ConfigTabPager` 只持有 `rememberSaveable` 状态并构造 slot；`Route.Override` 整页（`OverrideScreen`）不传 tabRow（null，行为与原整页一致）。理由：首版把 tab 行放在 ConfigTabPager 的 Column 顶部，视觉上位于状态栏下、TopBar/标题之上，与 YumeBox（tab 在 TopBar 下方）及用户预期不符。
+- **[amendment 2026-12-28] tab 行位置**：tab 行不得位于页面 TopBar（标题「配置」/「覆写配置」）之上；改为经 `tabRow: (@Composable () -> Unit)? = null` slot 下传到两个页面，渲染在 `GlassScaffold` content 首行（`padding(top = innerPadding.calculateTopPadding())` 紧贴 TopBar 下方），内容区 top padding 让位给 tab 行（内容 `PaddingValues(top = 小间距, …)`）。`ConfigTabPager` 只持有 `rememberSaveable` 状态并构造 slot；`Route.Override` 整页（`OverrideScreen`）不传 tabRow（null，行为与原整页一致）。理由：首版把 tab 行放在 ConfigTabPager 的 Column 顶部，视觉上位于状态栏下、TopBar/标题之上，与 YumeBox（tab 在 TopBar 下方）及用户预期不符。
 
 ### [S2.2] OverrideListScreen 嵌入模式
 

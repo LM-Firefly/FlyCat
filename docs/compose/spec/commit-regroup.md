@@ -2,19 +2,23 @@
 feature: commit-regroup
 status: delivered
 updated: 2027-01-02
-source: regroup/6-theme
+source: Moes
 ---
 
 # Commit 历史重组：1aede852..c6749c4f（18 → 20）
 
 ## Report
 
-**What was built** — 两轮历史整理，最终交付分支 `regroup/6-theme`：
+**What was built** — 多轮历史整理与文档校正，最终交付为 `Moes`（本地/远端 = `00b44737`）：
 
 - 第一轮（S2.1–S2.7，已推送 `origin/Moes` 并作为本轮输入）：`1aede852..c6749c4f` 的 18 个已推送 commit 重组为 20 个（4 处大混题各拆 2、2 处后续修复并入、12 源保留），全中文 message、GPG 签名、author date 与 Signed-off-by 按源继承；TIP `86b3f1f0` 树与 `c6749c4f` 逐字节一致，spec docs commit `b4f116ff`。
-- 第二轮（S2.8，本轮）：第一轮的 21 个 commit 进一步压成 **6 个大主题**——A 构建依赖与 CI `f9f9349d` → B UI 迁移与交互 `2c330593` → C 访问控制 `c178de88` → D 视觉体系 `04c76d3a` → E native 内核 `98656427` → F spec `53e1378d`，顶层再落本轮 spec 定稿 docs commit。F 的树与 `b4f116ff` 逐字节一致；A/B 带 Signed-off-by、C–F 不带（按首源继承）；author date 取各组首源；6 个 commit 全部 GPG 签名（`%G?`=G）。
+- 第二轮（S2.8，本轮）：第一轮的 21 个 commit 进一步压成 **6 个大主题**——A 构建依赖与 CI `f9f9349d` → B UI 迁移与交互 `2c330593` → C 访问控制 `c178de88` → D 视觉体系 `04c76d3a` → E native 内核 `98656427` → F spec `53e1378d`（另有 S2.8 定稿 docs commit `7c1441ab`）。F 的树与 `b4f116ff` 逐字节一致；A/B 带 Signed-off-by、C–F 不带（按首源继承）；author date 取各组首源；6 个 commit 全部 GPG 签名（`%G?`=G）。
+- 第二轮落地后，用户将 F 与 S2.8 定稿 docs commit rebase 合并为单个 `00b44737`（树不变，message 取 F subject），`regroup/6-theme` 分支删除，`Moes`（本地/远端）= `00b44737`。
+- 第三轮（S2.9）：按 A–E 实际 diff 校正清洗 11 篇 feature spec 与本文件记账。
 
 **Verification** — 第二轮：`git diff b4f116ff 53e1378d` 为空；`1aede852..53e1378d` 恰 6 条且与 S2.8 表逐行一致；`%G?` 全 G；date/SOB/中文 subject 矩阵全过。独立 review 首轮发现 1 个 CRITICAL（E message 声称组终态不存在的 recentlyClosedIds LRU——组内 G12 引入、G18 移除净零），重写该 bullet 并重放 E/F 后复审 PASS（0 critical）。不逐 commit 编译（同 S2.7 理由）。
+
+**Verification（第三轮 S2.9）** — 10 个文件改动全部限于 `docs/compose/spec/*.md`（+60/−34）；4 个并行审计代理逐篇对照所属 A–E commit 实际 diff，修正 12 处与 diff 不符的事实（ControllerReadiness 8s→30s、ci-concord 预镜像命令 `--go --rust` 等 5 处、config-override-tab padding 引用 2 处、unified 幻影符号 ClashEngines/bundledKernelKind 3 处、yumebox `static_runtime.rs`→`runtime.rs`）；清洗 5 个失效 SHA 的 6 处裸引用（`7d0e99c4`/`a8446a90`/`b7ca976`/`59d8b14e`×2/`3ca4249f`，改为日期+subject 或去 SHA 表述），保留 `cec157f9`（已标注悬空 tag）与外部/CI run 标识；frontmatter 6 处修正（5×`source`→`Moes`、yumebox `status`→`delivered`）；复扫失效 SHA 残留 = 0、frontmatter 12/12 有效。独立 review A1–A6 全 PASS、0 critical。
 
 ## [S1] Problem
 
@@ -269,7 +273,7 @@ feat(ui): 玻璃面文字按壁纸亮度整套翻转亮/暗 on-color
 
 ### S2.8 二次合并：21 → 6 个大主题（amendment，2027-01-02）
 
-用户裁决：将第一轮交付的 `b1d35d9a..b4f116ff`（20 重组 + 1 spec = 21 个 commit，已在 `origin/Moes`）进一步**压成 4~6 个大主题**。树硬约束不变：第 6 个（F 组）commit 的树与 `b4f116ff` 逐字节一致；spec 修订本身作为第 7 个 docs commit 落在 F 之上（与第一轮相同的 docs-on-top 模式，不计入 6 个主题）。
+用户裁决：将第一轮交付的 `b1d35d9a..b4f116ff`（20 重组 + 1 spec = 21 个 commit，当时已在 `origin/Moes`，后被第二轮替换）进一步**压成 4~6 个大主题**。树硬约束不变：第 6 个（F 组）commit 的树与 `b4f116ff` 逐字节一致；spec 修订本身作为第 7 个 docs commit 落在 F 之上（与第一轮相同的 docs-on-top 模式，不计入 6 个主题）。
 
 **分组与顺序**（源 = 第一轮 20 个 commit 的短 SHA；组内按源顺序 cherry-pick，无任何源被拆分）：
 
@@ -281,6 +285,8 @@ feat(ui): 玻璃面文字按壁纸亮度整套翻转亮/暗 on-color
 | D | 视觉体系 | G15 `ff8ad406`、G16 `dbeb4e99`、G20 `86b3f1f0` | 2026-12-14 | 无 | `feat(ui): 应用背景系统壁纸档、卡面导航栏 IOR 玻璃与亮度自适应 on-color` |
 | E | native 内核 | G12 `a8e57d66`、G18 `89a1a9e1` | 2026-12-10 | 无 | `feat(native): join/close 连接事件对称合批推送与 Shell ABI v3 统一产物 libmihomocore.so` |
 | F | spec docs | G21 `b4f116ff` | 2027-01-02 | 无 | = G21 原文 verbatim |
+
+> **现状（S2.9）**：表中 F 在实施时落地为 `53e1378d`，连同 S2.8 定稿 docs commit `7c1441ab`，已被用户 rebase 合并为单个 `00b44737`（`git diff 7c1441ab 00b44737` 为空，树不变，message 取 F subject）；A–E 未变，`regroup/6-theme` 分支已删。
 
 顺序 A→B→C→D→E→F 的依据：
 
@@ -347,9 +353,24 @@ feat(native): join/close 连接事件对称合批推送与 Shell ABI v3 统一�
 - 文档：9 篇 compose spec 交付与清理，AGENTS.md/双语 README 同步
 ```
 
-**验证（第二轮）**：`git diff b4f116ff <F-tip>` 为空；`1aede852..F-tip` 恰 6 条且主题/顺序与上表一致；`%G?` 全 G；A/B 有 SOB、C–F 无；date = 各组首源；subject 全中文；独立 review 复核。不逐 commit 编译（同 S2.7 理由）。
+**验证（第二轮）**：`git diff b4f116ff <F-tip>` 为空；`1aede852..F-tip` 恰 6 条且主题/顺序与上表一致；`%G?` 全 G；A/B 有 SOB、C–F 无；date = 各组首源；subject 全中文；独立 review 复核。不逐 commit 编译（同 S2.7 理由）。后续：F（`53e1378d`）与定稿 docs commit（`7c1441ab`）已被用户合并为 `00b44737`，本节 F-tip 验证对应合并前状态（合并前后树一致）。
 
 **工作区**：第一轮 worktree 已被用户清理，本轮在主检出以临时分支 `squash/themes`（基点 `1aede852`）重建；`Moes` 分支引用在重建期间保持 `b4f116ff` 不动，完成后另行 force-push（Finish 阶段确认）。GPG 沿用会话内已授权的 pinentry 手动输 PIN。
+
+### S2.9 第三轮：spec 文档校正清洗（amendment，2027-01-02）
+
+背景：用户将 F（`53e1378d`，round-1 spec verbatim）与 S2.8 定稿 docs commit（`7c1441ab`）rebase 合并为单个 `00b44737`（树不变，message 取 F 的 subject）；`Moes`（本地/远端）现为 `00b44737`，`regroup/6-theme` 分支已删除。历次历史改写使部分 spec 残留失效引用。工作区：主检出临时分支 `spec-clean`（基点 `00b44737`）。
+
+范围（用户裁决：11 篇 + commit-regroup 记账都修）：
+
+1. **11 篇 feature spec**（A–E 所携带：miuix-rc07-audit、miuix-rc08-nav-edge、glass-adaptive-on-colors、ci-concord-channel、config-override-tab、control-channel、core-liveness-watch、fix-log-index-oob、fix-writable-so-load、unified-multi-kernel、yumebox-config-override-port）：
+   - 逐篇对照所属 commit（`2c330593`/`04c76d3a`/`98656427`）的**实际 diff** 审计事实性描述，修正不符处；
+   - 清洗不可达 SHA 裸引用：`7d0e99c4`（ci-concord）、`a8446a90`（fix-log-index-oob）、`b7ca976`（fix-writable-so-load）改为不依赖悬空 SHA 的表述；`cec157f9` 已有「悬空 tag」标注，保留；外部仓库（YumeBox、miuix 上游）与前置历史（`1aede852` 之前）的 SHA 不属失效，不动；
+   - frontmatter 修正：`yumebox-config-override-port` 的 `status: in-progress → delivered`；失效 `source:` 分支（`feat/miuix-rc07-audit`、`feat/miuix-rc08-nav-edge`、`ci/concord-channel`、`fix/log-index-oob`、`fix/writable-so-load`，本地/远端均已不存在）→ `Moes`。
+2. **commit-regroup.md 自身记账**：把对**当前状态**的断言改为反映 `00b44737` 现状——Report「最终交付分支 `regroup/6-theme`」与顶层 docs commit 记述、S2.8 的 F 行与 Verification 中 `53e1378d`/`7c1441ab` 的现状含义、「已在 `origin/Moes`」类时态（改为过去时或加现状注记，历史事实不删）；frontmatter `source: regroup/6-theme`（已删）→ `Moes`；Journey log 记录本轮。
+3. AGENTS.md / CHANGELOG / README / website/* 等非 spec 文档不在范围；各篇功能描述因全程树恒等仍与代码一致，仅修审计发现的不符处。
+
+**验收**：11 篇中无失效 SHA 裸引用（cec157f9 标注与外部/前置 SHA 除外）；frontmatter 全部有效；commit-regroup.md 无与当前 `Moes` 现状矛盾的断言；全部改动经独立 review PASS。
 
 ## Tasks
 
@@ -364,6 +385,10 @@ feat(native): join/close 连接事件对称合批推送与 Shell ABI v3 统一�
 - [x] T9: 第二轮验证 — acceptance: `git diff b4f116ff <F-tip>` 为空；6 条 subject/date/SOB/GPG/中文全过 (covers: S2.8 验证)
 - [x] T10: 第二轮独立 review — acceptance: 三结论 PASS 且 critical 为 0 (covers: S2.8 验证)
 - [x] T11: spec 二次定稿 — acceptance: `status: delivered`、Report 覆盖两轮、T7–T10 勾选，amended spec 作为 F 之上的 docs commit 落地 (covers: Report)
+- [x] T12: 11 篇 feature spec 审计与清洗 — acceptance: 逐篇对照所属 A–E commit diff 审计完成；失效 SHA 裸引用清零（保留项除外）；frontmatter 全部有效 (covers: S2.9.1)
+- [x] T13: commit-regroup.md 记账修正 — acceptance: 当前态断言与 `Moes`=`00b44737` 现状一致，历史事实保留为过去时，`source` 更新，Journey log 记录 (covers: S2.9.2)
+- [x] T14: 验证与独立 review — acceptance: 复扫无失效 SHA、frontmatter 校验通过；review 三结论 PASS 且 critical 为 0 (covers: S2.9 验收)
+- [x] T15: 第三轮定稿提交 — acceptance: `status: delivered`、Report 更新、T12–T14 勾选，以 docs commit 落在 `spec-clean` 分支 (covers: Report)
 
 依赖：T1 → T2 → T3 → T4 → T5 → T6；T7 → T8 → T9 → T10 → T11。
 
@@ -378,3 +403,6 @@ feat(native): join/close 连接事件对称合批推送与 Shell ABI v3 统一�
 - Spec 勘误（定稿更正）：S2.3 G9 初稿误列 `.github/workflows/delete.yml`（该文件属 `44fac743`/G17，`f340f667` 不触及）；实现按源实际文件集执行，review 并集校验（union==src）通过，仅 spec 文本有误。
 - 已知非关键副作用：G8 的 `qodana_code_quality.yml` 中间态保留 `# v2026.3.2` 注释但 SHA 仍为旧值（按「只回退 SHA hex」构造），仅存在于未发布的中间 commit，终态树与源逐字节一致；review 判定非关键。
 - 结构性预期：`c6749c4f` 前移并入 G18 后，G19 的边界树与 `54067a8c` 相差恰好一个 smart 补丁文件（blob 等于 `c6749c4f` 版本），属并入方案的固有结果，非缺陷。
+
+- 第三轮（S2.9）背景：用户将 F（`53e1378d`）与 S2.8 定稿 docs commit（`7c1441ab`）rebase 合并为 `00b44737` 并删除 `regroup/6-theme`；本文件与 11 篇 feature spec 随历史多轮改写残留失效引用，按 A–E 实际 diff 做校正清洗（详见 S2.9）。
+- 第三轮执行结果：并行审计共修正 12 处事实、6 处失效 SHA 引用、6 处 frontmatter；squash 组文档的「预状态」声称必须对照组 diff 的 `-` 侧复核（与第二轮 recentlyClosedIds 同类教训：中途写的 spec 描述的是组内中间态，组终态可能已无该符号/命令）。review A1–A6 全 PASS。

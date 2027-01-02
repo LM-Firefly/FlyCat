@@ -53,7 +53,7 @@ onStartCommand 兜底为竞态窗口保险（E2E 不可确定性触发），主�
 2. VPN 图标消失 = core 进程持有 TUN fd，进程死亡 → fd 关闭 → TUN 接口塌掉 →
    系统撤销 VPN 网络（自动行为，非 app 缺陷）。
 3. **真断点：启动完成后无人监听 core 存活**。FlyCat 仅在启动就绪窗口内检查
-   `CoreProcess.isLocalCoreAlive()`（`SessionRuntime` 就绪路径，ControllerReadiness 8s 预算内）；
+   `CoreProcess.isLocalCoreAlive()`（`SessionRuntime` 就绪路径，ControllerReadiness 30s 预算内）；
    `session: started` 之后没有轮询 → 快照永久停留在 Running → 首页假运行、
    代理组查询失败静默为空、看板失联。YumeBox 对应物为
    `RuntimeCoordinator.watchVpnCore`（500ms 轮询 + `coreLogTail` 报错 + teardown）

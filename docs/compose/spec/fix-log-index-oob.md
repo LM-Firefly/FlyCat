@@ -2,7 +2,7 @@
 feature: fix-log-index-oob
 status: delivered
 updated: 2026-12-30
-source: fix/log-index-oob
+source: Moes
 ---
 
 # 修复日志页 Lazy 列表 IndexOutOfBounds 启动后 crash
@@ -19,7 +19,7 @@ source: fix/log-index-oob
 
 ## [S1] Problem
 
-可写 .so 修复合入后（`a8446a90`），CI 包能启动且 `Loaded compiler native library` 正常；真机随后仍 crash：
+可写 .so 修复合入后（2026-12-30「fix(core): 解压 .so 去写位，修复 Android 15+ 可写路径 dlopen 启动 crash」），CI 包能启动且 `Loaded compiler native library` 正常；真机随后仍 crash：
 
 ```
 java.lang.IndexOutOfBoundsException: Element index 19 must be in range [0..18].

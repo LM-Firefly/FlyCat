@@ -2,7 +2,7 @@
 feature: fix-writable-so-load
 status: delivered
 updated: 2026-12-29
-source: fix/writable-so-load
+source: Moes
 ---
 
 # 修复可写 .so 路径 dlopen 启动 crash
@@ -19,7 +19,7 @@ source: fix/writable-so-load
 
 ## [S1] Problem
 
-最新 CI pre-extension APK（`FlyCat-pre-extension-x86_64-202612291840-b7ca97.apk`，对应 `b7ca976`）真机与模拟器安装后启动即 crash：
+最新 CI pre-extension APK（`FlyCat-pre-extension-x86_64-202612291840-b7ca97.apk`，对应 2026-12-28「feat(native): Shell ABI v3 统一产物 libmihomocore.so，四运行时同形构建」）真机与模拟器安装后启动即 crash：
 
 ```
 java.lang.UnsatisfiedLinkError: Attempt to load writable file:

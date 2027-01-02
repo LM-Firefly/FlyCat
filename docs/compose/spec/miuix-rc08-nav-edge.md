@@ -2,7 +2,7 @@
 feature: miuix-rc08-nav-edge
 status: delivered
 updated: 2026-12-31
-source: feat/miuix-rc08-nav-edge
+source: Moes
 ---
 
 # miuix 0.9.5-rc08 升级与底栏双层边缘修复
@@ -26,7 +26,7 @@ source: feat/miuix-rc08-nav-edge
 ## [S1] Problem
 
 1. 需将 miuix 从 `0.9.5-rc07` 升到 `0.9.5-rc08`（Maven Central 已发布 `release=0.9.5-rc08`）。
-2. 升到 rc07 后底部浮动导航栏出现**双层边缘**：自绘玻璃胶囊外缘与 `GlassNavigationBar` 的 `stroke`/阴影层未对齐，目视呈两圈描边。截图：设置页底栏（`0.6.1.moes.3ca4249f`）。
+2. 升到 rc07 后底部浮动导航栏出现**双层边缘**：自绘玻璃胶囊外缘与 `GlassNavigationBar` 的 `stroke`/阴影层未对齐，目视呈两圈描边。截图：设置页底栏（`0.6.1.moes` 构建）。
 
 ## [S2] Design
 
